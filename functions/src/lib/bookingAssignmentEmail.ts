@@ -161,9 +161,12 @@ function pdfPhoto(bytes: Buffer): PdfPhoto | null {
 }
 
 type BookingPdfInput = {
+  audience?: 'customer' | 'driver';
   reference: string; driverName: string; driverPhone: string; driverId: string;
   vehicle: string; rating: string; pickup: string; destination: string; time: string;
   direction: string; fare: string;
+  customerName?: string; customerPhone?: string;
+  estimateBreakdown?: { lines: Array<{ label: string; amount: string; amountPaise: number }>; subtotal: string; tax: string; total: string };
   receipt?: {
     lines: Array<{ label: string; amount: string; amountPaise: number }>;
     subtotal: string;
@@ -282,9 +285,10 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
   roundRect(40, 28, 30, 30, 9, 'blue');
   drawText('D', 49, 50, 19, true, 'white');
   drawText('DrivX', 79, 51, 18, true, 'navy');
-  drawText(input.receipt ? 'CUSTOMER TRIP RECEIPT' : 'CUSTOMER TRIP CONFIRMATION', 414, 48, 7, true, 'muted');
-  drawText(input.receipt ? 'Trip completion invoice' : 'Your trip details', 40, 101, 23, true, 'ink');
-  drawText(input.receipt ? 'Final fare and trip record for your completed journey.' : 'Booking confirmation - Keep this for your journey.', 40, 120, 8, false, 'muted');
+  const driverAudience = input.audience === 'driver';
+  drawText(driverAudience ? 'DRIVER TRIP SHEET' : input.receipt ? 'CUSTOMER TRIP RECEIPT' : 'CUSTOMER TRIP CONFIRMATION', 414, 48, 7, true, 'muted');
+  drawText(driverAudience ? 'Your assigned DrivX trip' : input.receipt ? 'Trip completion invoice' : 'Your trip details', 40, 101, 23, true, 'ink');
+  drawText(driverAudience ? 'Booking, customer contact and estimated fare for your assignment.' : input.receipt ? 'Final fare and trip record for your completed journey.' : 'Booking confirmation - Keep this for your journey.', 40, 120, 8, false, 'muted');
   pill(input.receipt ? 'COMPLETED' : 'CONFIRMED', input.receipt ? 458 : 466, 88, input.receipt ? 96 : 88, 'greenPale', 'green');
 
   roundRect(40, 138, 515, 56, 12, 'white', 'border');
@@ -293,23 +297,41 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
   drawText(input.receipt ? 'Completed' : 'Confirmed', 484, 169, 8, true, 'green');
 
   roundRect(40, 208, 250, 146, 12, 'white', 'border');
-  drawText('YOUR DRIVER', 56, 229, 7, true, 'muted');
-  drawAvatar(56, 241, 52);
-  drawText(input.driverName, 119, 258, 10, true, 'ink');
-  drawText('DrivX Captain', 119, 274, 7.5, false, 'muted');
-  drawText(input.rating ? `* ${input.rating}` : 'New driver', 119, 288, 7.5, false, 'muted');
-  drawText('Identity verified by DrivX', 119, 304, 7, true, 'green');
-  content.push(`${colors.border} RG 0.6 w 56 ${pageHeight - 312} m 274 ${pageHeight - 312} l S`);
-  drawText('DRIVER CONTACT', 56, 328, 6.2, true, 'muted');
-  drawText(input.driverPhone || 'Phone number unavailable', 126, 328, 7, true, 'ink');
-  drawText('VEHICLE', 56, 344, 6.2, true, 'muted');
-  drawWrapped(input.vehicle, 103, 344, 168, 7, 'ink', 1);
+  if (driverAudience) {
+    drawText('CUSTOMER CONTACT', 56, 229, 7, true, 'muted');
+    drawText(input.customerName || 'DrivX customer', 56, 254, 11, true, 'ink');
+    drawText('BOOKING CUSTOMER', 56, 275, 6.2, true, 'muted');
+    drawWrapped(input.customerPhone || 'Contact number available in your assigned trip', 56, 292, 214, 8, 'ink', 2);
+    content.push(`${colors.border} RG 0.6 w 56 ${pageHeight - 316} m 274 ${pageHeight - 316} l S`);
+    drawWrapped('Use these contact details only to coordinate this assigned trip.', 56, 337, 214, 6.8, 'muted', 2);
+  } else {
+    drawText('YOUR DRIVER', 56, 229, 7, true, 'muted');
+    drawAvatar(56, 241, 52);
+    drawText(input.driverName, 119, 258, 10, true, 'ink');
+    drawText('DrivX Captain', 119, 274, 7.5, false, 'muted');
+    drawText(input.rating ? `* ${input.rating}` : 'New driver', 119, 288, 7.5, false, 'muted');
+    drawText('Identity verified by DrivX', 119, 304, 7, true, 'green');
+    content.push(`${colors.border} RG 0.6 w 56 ${pageHeight - 312} m 274 ${pageHeight - 312} l S`);
+    drawText('DRIVER CONTACT', 56, 328, 6.2, true, 'muted');
+    drawText(input.driverPhone || 'Phone number unavailable', 126, 328, 7, true, 'ink');
+    drawText('VEHICLE', 56, 344, 6.2, true, 'muted');
+    drawWrapped(input.vehicle, 103, 344, 168, 7, 'ink', 1);
+  }
 
   roundRect(304, 208, 251, 146, 12, 'bluePale');
-  drawText('SAFETY & PRIVACY', 320, 229, 7, true, 'muted');
-  drawText('Driver identity checked', 320, 251, 9, true, 'green');
-  drawWrapped("DrivX has verified the assigned driver's profile. For your safety, Aadhaar and driving-licence scans and ID numbers are kept restricted and are not shared in customer emails.", 320, 269, 218, 7.2, 'ink', 4);
-  drawWrapped('Use the driver contact above for trip coordination. Your start OTP stays inside your DrivX account and should only be shared at pickup.', 320, 323, 218, 6.5, 'muted', 3);
+  if (driverAudience) {
+    drawText('YOUR DRIVER PROFILE', 320, 229, 7, true, 'muted');
+    drawText(input.driverName || 'DrivX Captain', 320, 251, 10, true, 'ink');
+    drawWrapped(`Driver reference: ${input.driverId || 'See your DrivX account'}`, 320, 270, 218, 7.2, 'ink', 2);
+    drawWrapped(`Contact: ${input.driverPhone || 'See your DrivX account'}`, 320, 296, 218, 7.2, 'ink', 2);
+    drawWrapped(`Vehicle: ${input.vehicle || 'See your DrivX account'}`, 320, 321, 218, 7.2, 'ink', 2);
+    drawText('Account and earnings details stay in the app.', 320, 345, 6.2, false, 'muted');
+  } else {
+    drawText('SAFETY & PRIVACY', 320, 229, 7, true, 'muted');
+    drawText('Driver identity checked', 320, 251, 9, true, 'green');
+    drawWrapped("DrivX has verified the assigned driver's profile. For your safety, Aadhaar and driving-licence scans and ID numbers are kept restricted and are not shared in customer emails.", 320, 269, 218, 7.2, 'ink', 4);
+    drawWrapped('Use the driver contact above for trip coordination. Your start OTP stays inside your DrivX account and should only be shared at pickup.', 320, 323, 218, 6.5, 'muted', 3);
+  }
 
   roundRect(40, 368, 515, 173, 12, 'white', 'border');
   drawText('JOURNEY', 56, 389, 7, true, 'muted');
@@ -353,6 +375,27 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
     drawText(`Duration  ${input.receipt.duration}`, 320, 617, 7, false, 'ink');
     drawWrapped(`Odometer  ${input.receipt.odometer}`, 320, 635, 216, 6.5, 'ink', 2);
     drawWrapped(`Payment  ${input.receipt.payment}`, 320, 660, 216, 6.5, 'ink', 2);
+  } else if (input.estimateBreakdown) {
+    drawText(driverAudience ? 'ESTIMATED CUSTOMER FARE' : 'ESTIMATED FARE BREAKDOWN', 56, 576, 7, true, 'muted');
+    const lines = input.estimateBreakdown.lines.slice(0, 4);
+    lines.forEach((line, index) => {
+      const y = 594 + index * 13;
+      drawWrapped(line.label, 56, y, 150, 6.3, 'ink', 1);
+      drawText(line.amount, 215, y, 6.3, false, 'ink');
+    });
+    if (input.estimateBreakdown.lines.length > 4) {
+      const otherPaise = input.estimateBreakdown.lines.slice(4).reduce((sum, line) => sum + Number(line.amountPaise ?? 0), 0);
+      drawText('Other fare items', 56, 647, 6.3, false, 'ink');
+      drawText(amountInr(otherPaise), 215, 647, 6.3, false, 'ink');
+    }
+    const totalsTop = 652;
+    content.push(`${colors.border} RG 0.6 w 56 ${pageHeight - totalsTop} m 274 ${pageHeight - totalsTop} l S`);
+    drawText('Subtotal', 56, 666, 6.2, false, 'muted');
+    drawText(input.estimateBreakdown.subtotal, 215, 666, 6.2, false, 'muted');
+    drawText('Taxes', 56, 677, 6.2, false, 'muted');
+    drawText(input.estimateBreakdown.tax, 215, 677, 6.2, false, 'muted');
+    drawText('ESTIMATE', 56, 686, 6.6, true, 'ink');
+    drawText(input.estimateBreakdown.total, 205, 686, 7.5, true, 'blue');
   } else {
     drawText('ESTIMATED FARE', 56, 576, 7, true, 'muted');
     drawText(input.direction, 56, 599, 7, false, 'muted');
@@ -379,7 +422,9 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
 
   roundRect(40, 701, 515, 48, 10, 'soft');
   drawText('YOUR PRIVACY', 55, 720, 6.5, true, 'muted');
-  drawWrapped('Only trip-relevant driver profile details are included. Government ID scans and full ID numbers remain private with authorised verification staff.', 55, 737, 480, 6.7, 'muted', 2);
+  drawWrapped(driverAudience
+    ? 'This trip sheet contains only the assigned customer contact and trip information. Do not share it outside this booking.'
+    : 'Only trip-relevant driver profile details are included. Government ID scans and full ID numbers remain private with authorised verification staff.', 55, 737, 480, 6.7, 'muted', 2);
   content.push(`${colors.border} RG 0.6 w 40 ${pageHeight - 769} m 555 ${pageHeight - 769} l S`);
   drawText(`DrivX Support  |  ${CUSTOMER_CARE_CONTACTS.email}  |  ${CUSTOMER_CARE_CONTACTS.phones.map((phone) => phone.label).join('  |  ')}`, 40, 788, 7, false, 'muted');
   drawText('Please keep this confirmation for your trip.', 40, 805, 6.5, false, 'muted');
@@ -450,6 +495,116 @@ function emailHtml(input: {
   </td></tr></table></body></html>`;
 }
 
+/** Builds the same customer-facing trip confirmation PDF for a WhatsApp document message. */
+export async function buildCustomerAssignmentPdf(bookingId: string, booking: Data): Promise<Buffer | null> {
+  const customerUid = value(booking.customerUid);
+  const driverUid = value(booking.assignedDriverUid);
+  if (!customerUid || !driverUid || booking.status !== 'assigned') return null;
+  const driver = (booking.driver && typeof booking.driver === 'object' ? booking.driver : {}) as Data;
+  const vehicle = (driver.vehicle && typeof driver.vehicle === 'object' ? driver.vehicle : {}) as Data;
+  const photoPath = value(driver.photoPath);
+  let photoBytes: Buffer | undefined;
+  if (photoPath.startsWith(`avatars/${driverUid}/`)) {
+    try {
+      const file = bucket().file(photoPath);
+      const [metadata] = await file.getMetadata();
+      const contentType = value(metadata.contentType).toLowerCase();
+      const size = Number(metadata.size ?? 0);
+      if ((contentType === 'image/jpeg' || contentType === 'image/png') && size > 0 && size <= 2_000_000) {
+        [photoBytes] = await file.download();
+      }
+    } catch {
+      // The confirmation remains useful with the PDF's initials avatar.
+    }
+  }
+  const estimate = (booking.estimate && typeof booking.estimate === 'object' ? booking.estimate : {}) as Data;
+  const estimateItems = Array.isArray(estimate.items) ? estimate.items as Data[] : [];
+  const estimateBreakdown = {
+    lines: estimateItems.map((item) => ({
+      label: value(item.label, value(item.kind, 'Fare item')),
+      amount: amountInr(item.amountPaise),
+      amountPaise: Number(item.amountPaise ?? 0),
+    })),
+    subtotal: amountInr(estimate.subtotalPaise),
+    tax: amountInr(estimate.taxPaise),
+    total: amountInr(estimate.totalPaise),
+  };
+  const vehicleLabel = [vehicle.make, vehicle.model, vehicle.plate].map((part) => value(part)).filter(Boolean).join(' · ') || 'Vehicle details are available in your trip';
+  const ratingAverage = Number(driver.ratingAverage ?? 0);
+  const rating = Number.isFinite(ratingAverage) && ratingAverage > 0
+    ? `${ratingAverage.toFixed(1)} (${Number(driver.ratingCount ?? 0)} ratings)`
+    : 'New driver';
+  const serviceTypeId = value(booking.serviceTypeId);
+  const tripDirection = booking.tripDirection === 'round_trip' ? 'Round trip' : 'One way';
+  const direction = serviceTypeId === 'chauffeur_outstation'
+    ? `Outstation - ${tripDirection}`
+    : serviceTypeId === 'chauffeur_hourly' ? 'Hourly package' : `In-city - ${tripDirection}`;
+  const pdf = makePdf({
+    reference: value(booking.reference, bookingId),
+    driverName: value(driver.fullName, 'Your DrivX driver'),
+    driverPhone: value(driver.phoneE164, 'Phone number unavailable'),
+    driverId: value(driver.driverId, 'Available in the trip screen'),
+    vehicle: vehicleLabel,
+    rating,
+    pickup: placeLabel(booking.pickup),
+    destination: placeLabel(booking.destination),
+    time: booking.scheduledForMs == null ? 'As soon as your driver reaches pickup' : readableDate(booking.scheduledForMs),
+    direction,
+    fare: amountInr(estimate.totalPaise),
+    estimateBreakdown,
+  }, photoBytes);
+  if (pdf.length > 5_000_000) throw new Error('assignment_pdf_too_large');
+  return pdf;
+}
+
+/** Builds a separate, DrivX-branded assignment sheet with only the assigned driver's trip details. */
+export async function buildDriverAssignmentPdf(bookingId: string, booking: Data): Promise<Buffer | null> {
+  const driverUid = value(booking.assignedDriverUid);
+  const customerUid = value(booking.customerUid);
+  const driver = (booking.driver && typeof booking.driver === 'object' ? booking.driver : {}) as Data;
+  const contact = (booking.customerContact && typeof booking.customerContact === 'object' ? booking.customerContact : {}) as Data;
+  if (!driverUid || !customerUid || booking.status !== 'assigned' || value(driver.uid) !== driverUid || value(contact.uid) !== customerUid) return null;
+
+  const vehicle = (driver.vehicle && typeof driver.vehicle === 'object' ? driver.vehicle : {}) as Data;
+  const estimate = (booking.estimate && typeof booking.estimate === 'object' ? booking.estimate : {}) as Data;
+  const estimateItems = Array.isArray(estimate.items) ? estimate.items as Data[] : [];
+  const estimateBreakdown = {
+    lines: estimateItems.map((item) => ({
+      label: value(item.label, value(item.kind, 'Fare item')),
+      amount: amountInr(item.amountPaise),
+      amountPaise: Number(item.amountPaise ?? 0),
+    })),
+    subtotal: amountInr(estimate.subtotalPaise),
+    tax: amountInr(estimate.taxPaise),
+    total: amountInr(estimate.totalPaise),
+  };
+  const vehicleLabel = [vehicle.make, vehicle.model, vehicle.plate].map((part) => value(part)).filter(Boolean).join(' · ') || 'See your DrivX account';
+  const serviceTypeId = value(booking.serviceTypeId);
+  const tripDirection = booking.tripDirection === 'round_trip' ? 'Round trip' : 'One way';
+  const direction = serviceTypeId === 'chauffeur_outstation'
+    ? `Outstation - ${tripDirection}`
+    : serviceTypeId === 'chauffeur_hourly' ? 'Hourly package' : `In-city - ${tripDirection}`;
+  const pdf = makePdf({
+    audience: 'driver',
+    reference: value(booking.reference, bookingId),
+    driverName: value(driver.fullName, 'DrivX Captain'),
+    driverPhone: value(driver.phoneE164),
+    driverId: value(driver.driverId),
+    vehicle: vehicleLabel,
+    rating: '',
+    customerName: value(contact.fullName, 'DrivX customer'),
+    customerPhone: /^\+\d{10,15}$/.test(value(contact.phoneE164)) ? value(contact.phoneE164) : 'Contact number available in your assigned trip',
+    pickup: placeLabel(booking.pickup),
+    destination: placeLabel(booking.destination),
+    time: booking.scheduledForMs == null ? 'As soon as your driver reaches pickup' : readableDate(booking.scheduledForMs),
+    direction,
+    fare: amountInr(estimate.totalPaise),
+    estimateBreakdown,
+  });
+  if (pdf.length > 5_000_000) throw new Error('assignment_pdf_too_large');
+  return pdf;
+}
+
 /** Sends one customer assignment email and a customer-facing booking PDF. Never includes private KYC scans. */
 export async function sendCustomerAssignmentEmail(bookingId: string, booking: Data): Promise<void> {
   const customerUid = value(booking.customerUid);
@@ -491,6 +646,17 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
   const ratingAverage = Number(driver.ratingAverage ?? 0);
   const rating = Number.isFinite(ratingAverage) && ratingAverage > 0 ? `${ratingAverage.toFixed(1)} (${Number(driver.ratingCount ?? 0)} ratings)` : '';
   const estimate = (booking.estimate && typeof booking.estimate === 'object' ? booking.estimate : {}) as Data;
+  const estimateItems = Array.isArray(estimate.items) ? estimate.items as Data[] : [];
+  const estimateBreakdown = {
+    lines: estimateItems.map((item) => ({
+      label: value(item.label, value(item.kind, 'Fare item')),
+      amount: amountInr(item.amountPaise),
+      amountPaise: Number(item.amountPaise ?? 0),
+    })),
+    subtotal: amountInr(estimate.subtotalPaise),
+    tax: amountInr(estimate.taxPaise),
+    total: amountInr(estimate.totalPaise),
+  };
   const fare = amountInr(estimate.totalPaise);
   const scheduledFor = booking.scheduledForMs;
   const time = scheduledFor == null ? 'As soon as your driver reaches pickup' : readableDate(scheduledFor);
@@ -534,6 +700,7 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
     time,
     direction,
     fare,
+    estimateBreakdown,
   }, photoBytes);
   if (pdf.length > 5_000_000) throw new Error('DrivX booking confirmation PDF exceeded the email attachment limit.');
   const subject = driverName === 'Your DrivX driver'

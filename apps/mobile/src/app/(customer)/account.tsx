@@ -50,6 +50,7 @@ export default function CustomerAccount() {
   const [contactName, setContactName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [whatsappMarketingOptIn, setWhatsappMarketingOptIn] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
     null,
   );
@@ -71,6 +72,7 @@ export default function CustomerAccount() {
         : 'either',
     );
     setMarketingOptIn(profileData.marketingOptIn);
+    setWhatsappMarketingOptIn(profileData.whatsappMarketingOptIn);
     setContactName(profileData.emergencyContactName ?? '');
     setContactPhone(profileData.emergencyContactPhone ?? '');
   }
@@ -92,6 +94,7 @@ export default function CustomerAccount() {
         emergencyContactName: contactName,
         emergencyContactPhone: contactPhone,
         marketingOptIn,
+        whatsappMarketingOptIn,
       },
       {
         onSuccess: () => setFeedback({ tone: 'success', text: 'Saved.' }),
@@ -205,6 +208,16 @@ export default function CustomerAccount() {
             <Text variant="caption" tone="faint">
               Occasional offers and service updates.
             </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.md, marginTop: theme.spacing.xs }}>
+              <Toggle
+                value={whatsappMarketingOptIn}
+                onValueChange={setWhatsappMarketingOptIn}
+                accessibilityLabel="WhatsApp offers and coupon codes"
+              />
+              <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+                WhatsApp offers and coupon codes. Turn this on to receive occasional DrivX promotions; send STOP in WhatsApp or switch it off here any time.
+              </Text>
+            </View>
           </View>
 
           <Button label="Save changes" onPress={onSave} loading={updateProfile.isPending} fullWidth />
@@ -265,8 +278,8 @@ export default function CustomerAccount() {
             error={notifications.isError
               ? notifications.error instanceof Error ? notifications.error.message : 'Could not load notifications.'
               : null}
-            pendingId={markRead.isPending ? markRead.variables : null}
-            onMarkRead={(id) => markRead.mutate(id, {
+            pendingId={markRead.isPending ? (Array.isArray(markRead.variables) ? 'all' : markRead.variables ?? null) : null}
+            onMarkRead={(ids) => markRead.mutate(ids, {
               onError: (error) => setFeedback({
                 tone: 'danger',
                 text: error instanceof Error ? error.message : 'Could not mark that as read.',

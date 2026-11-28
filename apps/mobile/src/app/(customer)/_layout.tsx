@@ -79,8 +79,8 @@ export default function CustomerLayout() {
         <Tabs.Screen
           name="support"
           options={{
-            title: 'Help',
-            tabBarIcon: ({ color, size }) => <TabIcon name="help-circle-outline" color={color} size={size} />,
+            title: 'Support',
+            tabBarIcon: ({ color, size }) => <TabIcon name="chatbubble-ellipses-outline" color={color} size={size} />,
           }}
         />
         <Tabs.Screen

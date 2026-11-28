@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Share, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Field, Screen, ScreenHeader, StateView, Text, useTheme } from '@drivx/ui';
 import { callFunction } from '@drivx/firebase-client';
 import { useSession } from '../auth/AuthProvider';
@@ -22,9 +23,15 @@ const readable = (value: string) => value.replaceAll('_', ' ').replace(/\b\w/g, 
 export function RewardsScreen({ role }: { role: RewardRole }) {
   const theme = useTheme();
   const { user } = useSession();
-  const [data, setData] = useState<Rewards | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const userId = user?.uid ?? null;
+  const rewards = useQuery({
+    queryKey: ['rewards', userId, role],
+    enabled: Boolean(userId),
+    queryFn: () => callFunction<{ role: RewardRole }, Rewards>(firebase(), 'getRewards', { role }),
+  });
+  const data = rewards.data ?? null;
+  const error = rewards.error instanceof Error ? rewards.error.message : rewards.error ? 'Rewards could not be loaded.' : null;
+  const loading = rewards.isLoading;
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -34,18 +41,7 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
   const [confirmAccountNumber, setConfirmAccountNumber] = useState('');
   const [ifsc, setIfsc] = useState('');
 
-  const refresh = useCallback(async () => {
-    if (!user) return;
-    setLoading(true); setError(null);
-    try {
-      const result = await callFunction<{ role: RewardRole }, Rewards>(firebase(), 'getRewards', { role });
-      setData(result);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Rewards could not be loaded.');
-    } finally { setLoading(false); }
-  }, [role, user]);
-
-  useEffect(() => { void refresh(); }, [refresh]);
+  const refresh = () => rewards.refetch();
 
   const ownCode = role === 'driver' ? data?.account.driverReferralCode : data?.account.customerReferralCode;
   const invite = async () => {

@@ -491,8 +491,24 @@ export function useNotifications(surface: 'customer' | 'driver' | 'admin') {
 
 export function useMyTickets(role: 'customer' | 'driver') {
   const { user } = useSession();
+  const client = useQueryClient();
+  const uid = user?.uid ?? 'anon';
+  const queryKey = useMemo(() => ['supportTickets', uid, role], [uid, role]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    const ticketQuery = query(
+      collection(firebase().firestore, COLLECTIONS.supportTickets),
+      where('openedByUid', '==', user.uid),
+      where('forRole', '==', role),
+      orderBy('createdAtMs', 'desc'),
+      limit(20),
+    );
+    return onSnapshot(ticketQuery, () => void client.invalidateQueries({ queryKey }));
+  }, [user, role, client, queryKey]);
+
   return useQuery({
-    queryKey: ['supportTickets', user?.uid ?? 'anon', role],
+    queryKey,
     enabled: Boolean(user),
     queryFn: async () => {
       const snap = await getDocs(
@@ -525,8 +541,22 @@ export function useMyTickets(role: 'customer' | 'driver') {
 
 export function useTicketMessages(ticketId: string | null, role: 'customer' | 'driver') {
   const { user } = useSession();
+  const client = useQueryClient();
+  const uid = user?.uid ?? 'anon';
+  const queryKey = useMemo(() => ['supportTicketMessages', uid, role, ticketId ?? 'none'], [uid, role, ticketId]);
+
+  useEffect(() => {
+    if (!user || !ticketId) return undefined;
+    const messagesQuery = query(
+      collection(firebase().firestore, COLLECTIONS.supportTickets, ticketId, SUBCOLLECTIONS.supportMessages),
+      orderBy('createdAtMs', 'asc'),
+      limit(100),
+    );
+    return onSnapshot(messagesQuery, () => void client.invalidateQueries({ queryKey }));
+  }, [user, ticketId, role, client, queryKey]);
+
   return useQuery<TicketMessageView[]>({
-    queryKey: ['supportTicketMessages', user?.uid ?? 'anon', role, ticketId ?? 'none'],
+    queryKey,
     enabled: Boolean(user && ticketId),
     queryFn: async () => {
       const snap = await getDocs(query(
@@ -568,6 +598,7 @@ export function useCustomerProfile() {
         contactPhoneE164: text(data.contactPhoneE164),
         preferredTransmission: text(data.preferredTransmission) ?? 'either',
         marketingOptIn: privacy.marketingOptIn === true,
+        whatsappMarketingOptIn: privacy.whatsappMarketingOptIn === true,
         shareTripWithContact: privacy.shareTripWithContact === true,
         emergencyContactName: text(contact.name),
         emergencyContactPhone: text(contact.phoneE164),

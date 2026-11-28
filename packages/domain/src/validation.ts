@@ -199,6 +199,8 @@ export const createBookingInputSchema = quoteFields
       businessName: z.string().trim().min(1).max(120),
       gstin: z.string().trim().toUpperCase().regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'Enter a valid 15-character GSTIN'),
     }).optional(),
+    /** Explicit opt-in to WhatsApp booking confirmation and service updates. */
+    whatsappUpdatesOptIn: z.boolean().optional(),
     /** Optional reward selections. Values are requests only; the backend recomputes them. */
     couponCode: z.string().trim().max(24).nullish().transform((v) => v || undefined),
     redeemWalletPaise: z.number().int().min(0).max(10_000_000).default(0),
@@ -269,7 +271,7 @@ export const supportTicketInputSchema = z.object({
   bookingId: z.string().min(8).nullable().optional(),
   category: z.string().min(2).max(40),
   subject: z.string().trim().min(4).max(120),
-  body: z.string().trim().min(10).max(2000),
+  body: z.string().trim().min(2).max(2000),
 });
 
 export const savedPlaceInputSchema = z.object({

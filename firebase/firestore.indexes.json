@@ -195,6 +195,15 @@
       "collectionGroup": "supportTickets",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "channel", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "updatedAtMs", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "supportTickets",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "openedByUid", "order": "ASCENDING" },
         { "fieldPath": "forRole", "order": "ASCENDING" },
         { "fieldPath": "createdAtMs", "order": "DESCENDING" }

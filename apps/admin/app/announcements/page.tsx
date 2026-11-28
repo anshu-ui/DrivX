@@ -11,6 +11,10 @@ type Announcement = {
   title: string;
   body: string;
   audience: Audience;
+  sendApp?: boolean;
+  sendWhatsApp?: boolean;
+  whatsappRecipientCount?: number;
+  whatsappFailureCount?: number;
   status: 'queued' | 'sent' | string;
   recipientCount: number;
   createdAtMs: number;
@@ -25,6 +29,8 @@ export default function AnnouncementsPage() {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState<Audience>('all');
+  const [sendApp, setSendApp] = useState(true);
+  const [sendWhatsApp, setSendWhatsApp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [actionId, setActionId] = useState<string | null>(null);
@@ -61,11 +67,17 @@ export default function AnnouncementsPage() {
     setNotice(null);
     try {
       await callFunction(firebaseClients(), 'manageAdminAnnouncements', {
-        action: 'publish', title: title.trim(), body: body.trim(), audience,
+        action: 'publish', title: title.trim(), body: body.trim(), audience, sendApp, sendWhatsApp,
       });
       setTitle('');
       setBody('');
-      setNotice('Announcement queued. Delivery is starting; opted-in devices receive a push and all active accounts get an in-app inbox item.');
+      setSendApp(true);
+      setSendWhatsApp(false);
+      setNotice(sendApp && sendWhatsApp
+        ? 'Announcement queued for app inbox/push and opted-in WhatsApp recipients using the approved Meta marketing template.'
+        : sendWhatsApp
+          ? 'Announcement queued for opted-in WhatsApp recipients using the approved Meta marketing template.'
+          : 'Announcement queued for app inbox and device push where permissions allow.');
       await refresh();
     } catch (caught) {
       setError(describe(caught));
@@ -83,7 +95,7 @@ export default function AnnouncementsPage() {
       await callFunction(firebaseClients(), 'manageAdminAnnouncements', { action, announcementId: item.id });
       setNotice(action === 'repeat'
         ? 'A fresh send has been queued for the same audience.'
-        : 'Removed from DrivX app inboxes. A push already delivered to a phone cannot be recalled.');
+        : 'Removed from DrivX app inboxes where selected. A push already delivered to a phone and a WhatsApp message already sent cannot be recalled.');
       await refresh();
     } catch (caught) {
       setError(describe(caught));
@@ -104,14 +116,14 @@ export default function AnnouncementsPage() {
 
   return <StaffGate checked={checked} reviewer={reviewer} claim="admin" signInHeading="Admin sign-in" signInBlurb="Only the DrivX administrator can send customer and driver announcements.">
     {(signedIn) => <>
-      <ConsoleHeader title="Push notifications" blurb="Send an announcement to customer and driver app inboxes." reviewer={signedIn} links={links} />
+      <ConsoleHeader title="Announcements" blurb="Choose where customer and driver offers or updates should be delivered." reviewer={signedIn} links={links} />
       <main className="console-content mx-auto w-full max-w-6xl px-5 py-7 sm:px-8">
         {notice ? <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{notice}</div> : null}
         {error ? <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">{error}</div> : null}
 
         <section className="rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">Customer + Captain apps</p><h2 className="mt-2 text-xl font-bold">Compose announcement</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-ink-muted">The message is saved to each recipient’s DrivX notification inbox. A device push is sent where notification permission and a valid device token are available.</p></div>
+            <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">Customer + Captain apps</p><h2 className="mt-2 text-xl font-bold">Compose announcement</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-ink-muted">Send offers or updates to customers, drivers, or both. Choose the channels for each announcement.</p></div>
             <span className="rounded-full border border-line bg-surface-muted px-3 py-1.5 text-xs font-semibold text-ink-muted">Admin only · audited</span>
           </div>
           <form onSubmit={(event) => void publish(event)} className="mt-5 grid gap-4">
@@ -128,16 +140,27 @@ export default function AnnouncementsPage() {
             <label className="grid gap-1.5 text-sm font-semibold text-ink-muted">Message <span className="font-normal">{body.length}/500</span>
               <textarea required maxLength={500} rows={4} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Write the update customers or drivers will see in the app." className="rounded-control border border-line bg-surface px-3 py-2 text-ink placeholder:text-ink-faint" />
             </label>
+            <fieldset className="grid gap-2 rounded-xl border border-line bg-surface-muted p-4 text-sm">
+              <legend className="px-1 font-semibold text-ink-muted">Delivery channels</legend>
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface p-3">
+                <input type="checkbox" checked={sendApp} onChange={(event) => setSendApp(event.target.checked)} className="mt-0.5 h-4 w-4 accent-accent" />
+                <span><strong>DrivX app inbox + push</strong><span className="mt-1 block text-xs leading-5 text-ink-muted">The notice stays in the user’s app inbox. Push depends on device permissions.</span></span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface p-3">
+                <input type="checkbox" checked={sendWhatsApp} onChange={(event) => setSendWhatsApp(event.target.checked)} className="mt-0.5 h-4 w-4 accent-accent" />
+                <span><strong>WhatsApp, with separate offers consent</strong><span className="mt-1 block text-xs leading-5 text-ink-muted">Only opted-in customers/drivers receive this, using the approved Meta marketing template. Routine trip-status messages are never sent here.</span></span>
+              </label>
+            </fieldset>
             <div className="flex flex-wrap items-center gap-3">
-              <button disabled={sending || !title.trim() || !body.trim()} className="rounded-control bg-accent px-5 py-3 text-sm font-bold text-ink-on-brand disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending…' : 'Send announcement'}</button>
-              <p className="text-xs text-ink-faint">Push delivery depends on device permissions and network availability.</p>
+              <button disabled={sending || !title.trim() || !body.trim() || (!sendApp && !sendWhatsApp)} className="rounded-control bg-accent px-5 py-3 text-sm font-bold text-ink-on-brand disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending…' : 'Send announcement'}</button>
+              <p className="text-xs text-ink-faint">At least one channel is required. WhatsApp sends only to users with explicit offers consent.</p>
             </div>
           </form>
         </section>
 
         <section className="mt-5 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6"><div><h2 className="font-bold">Recent announcements</h2><p className="mt-1 text-sm text-ink-muted">Most recent 50. Sent count means the in-app inbox item was stored.</p></div><button type="button" onClick={() => void refresh()} disabled={loading} className="rounded-control border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50">{loading ? 'Refreshing…' : 'Refresh'}</button></div>
-          {items.length === 0 ? <p className="px-5 py-10 text-center text-sm text-ink-muted">{loading ? 'Loading announcements…' : 'No announcements yet.'}</p> : <div className="divide-y divide-line">{items.map((item) => <article key={item.id} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-center"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{item.title}</h3><span className="rounded-full bg-accent-soft px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-accent">{item.status}</span></div><p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-muted">{item.body}</p><p className="mt-2 text-xs text-ink-faint">{item.audience} · {stamp(Number.isFinite(item.createdAtMs) ? item.createdAtMs : null)}{item.repeatedFromId ? ` · repeated from ${item.repeatedFromId}` : ''}</p></div><div className="flex flex-wrap items-center gap-2"><p className="mr-2 text-sm font-semibold text-ink-muted">{item.status === 'sent' ? `${item.recipientCount} inboxes` : item.status === 'withdrawn' ? 'Removed' : 'Queued'}</p><button type="button" disabled={actionId !== null || item.status === 'withdrawn'} onClick={() => void runAction('repeat', item)} className="rounded-control border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">{actionId === item.id ? 'Working…' : 'Repeat send'}</button><button type="button" disabled={actionId !== null || item.status === 'withdrawn'} onClick={() => void runAction('withdraw', item)} className="rounded-control border border-line px-3 py-2 text-xs font-semibold text-badge-danger disabled:opacity-50">Remove</button></div></article>)}</div>}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6"><div><h2 className="font-bold">Recent announcements</h2><p className="mt-1 text-sm text-ink-muted">Most recent 50. Recipient counts are tracked separately by channel.</p></div><button type="button" onClick={() => void refresh()} disabled={loading} className="rounded-control border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50">{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+          {items.length === 0 ? <p className="px-5 py-10 text-center text-sm text-ink-muted">{loading ? 'Loading announcements…' : 'No announcements yet.'}</p> : <div className="divide-y divide-line">{items.map((item) => <article key={item.id} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-center"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{item.title}</h3><span className="rounded-full bg-accent-soft px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-accent">{item.status}</span></div><p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-muted">{item.body}</p><p className="mt-2 text-xs text-ink-faint">{item.audience} · Channels: {item.sendApp !== false ? 'app' : ''}{item.sendApp !== false && item.sendWhatsApp ? ' + ' : ''}{item.sendWhatsApp ? 'WhatsApp' : ''} · {stamp(Number.isFinite(item.createdAtMs) ? item.createdAtMs : null)}{item.repeatedFromId ? ` · repeated from ${item.repeatedFromId}` : ''}</p>{item.sendWhatsApp && item.status === 'sent' ? <p className="mt-1 text-xs text-ink-muted">WhatsApp: {item.whatsappRecipientCount ?? 0} delivered · {item.whatsappFailureCount ?? 0} failed</p> : null}</div><div className="flex flex-wrap items-center gap-2"><p className="mr-2 text-sm font-semibold text-ink-muted">{item.status === 'sent' ? `${item.sendApp === false ? 'No app inbox' : `${item.recipientCount} app inboxes`}` : item.status === 'withdrawn' ? 'Removed' : 'Queued'}</p><button type="button" disabled={actionId !== null || item.status === 'withdrawn'} onClick={() => void runAction('repeat', item)} className="rounded-control border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">{actionId === item.id ? 'Working…' : 'Repeat send'}</button><button type="button" disabled={actionId !== null || item.status === 'withdrawn'} onClick={() => void runAction('withdraw', item)} className="rounded-control border border-line px-3 py-2 text-xs font-semibold text-badge-danger disabled:opacity-50">Remove</button></div></article>)}</div>}
         </section>
       </main>
     </>}

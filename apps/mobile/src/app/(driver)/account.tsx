@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Switch, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   Button,
@@ -117,6 +117,8 @@ export default function DriverAccount() {
   const [vehicleModel, setVehicleModel] = useState('');
   const [vehiclePlate, setVehiclePlate] = useState('');
   const [languages, setLanguages] = useState<string[]>([]);
+  const [whatsappUpdatesOptIn, setWhatsappUpdatesOptIn] = useState(false);
+  const [whatsappMarketingOptIn, setWhatsappMarketingOptIn] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -133,6 +135,8 @@ export default function DriverAccount() {
         profile.vehicleModel,
         profile.vehiclePlate,
         profile.languages,
+        profile.whatsappUpdatesOptIn,
+        profile.whatsappMarketingOptIn,
       ])
     : null;
   if (profile && values !== null && values !== seededValues) {
@@ -142,12 +146,14 @@ export default function DriverAccount() {
     setVehicleModel(profile.vehicleModel ?? '');
     setVehiclePlate(profile.vehiclePlate ?? '');
     setLanguages(profile.languages);
+    setWhatsappUpdatesOptIn(profile.whatsappUpdatesOptIn);
+    setWhatsappMarketingOptIn(profile.whatsappMarketingOptIn);
   }
 
   const onSave = () => {
     setFeedback(null);
     updateProfile.mutate(
-      { fullName, vehicleMake, vehicleModel, vehiclePlate, languages },
+      { fullName, vehicleMake, vehicleModel, vehiclePlate, languages, whatsappUpdatesOptIn, whatsappMarketingOptIn },
       {
         onSuccess: () => setFeedback({ tone: 'success', text: 'Saved. Your next trip shows this.' }),
         onError: (error) =>
@@ -287,6 +293,34 @@ export default function DriverAccount() {
                   );
                 })}
               </View>
+            </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md, borderTopWidth: theme.borderWidth.hairline, borderTopColor: theme.colors.border, paddingTop: theme.spacing.md }}>
+              <View style={{ flex: 1, gap: theme.spacing.xxs }}>
+                <Text variant="bodyStrong">WhatsApp trip sheets</Text>
+                <Text variant="caption" tone="muted">Send your assigned booking, customer contact and fare estimate to your WhatsApp after you opt in.</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Receive assigned trip sheets on WhatsApp"
+                value={whatsappUpdatesOptIn}
+                onValueChange={setWhatsappUpdatesOptIn}
+                trackColor={{ false: theme.colors.border, true: theme.colors.primarySoft }}
+                thumbColor={whatsappUpdatesOptIn ? theme.colors.primary : theme.colors.surface}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md, borderTopWidth: theme.borderWidth.hairline, borderTopColor: theme.colors.border, paddingTop: theme.spacing.md }}>
+              <View style={{ flex: 1, gap: theme.spacing.xxs }}>
+                <Text variant="bodyStrong">WhatsApp offers and coupons</Text>
+                <Text variant="caption" tone="muted">Optional DrivX promotions. Send STOP in WhatsApp or switch this off here any time.</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Receive DrivX offers and coupons on WhatsApp"
+                value={whatsappMarketingOptIn}
+                onValueChange={setWhatsappMarketingOptIn}
+                trackColor={{ false: theme.colors.border, true: theme.colors.primarySoft }}
+                thumbColor={whatsappMarketingOptIn ? theme.colors.primary : theme.colors.surface}
+              />
             </View>
 
             <Button label="Save changes" onPress={onSave} loading={updateProfile.isPending} fullWidth />
@@ -454,8 +488,13 @@ export default function DriverAccount() {
             error={notifications.isError
               ? notifications.error instanceof Error ? notifications.error.message : 'Could not load notifications.'
               : null}
-            pendingId={markRead.isPending ? markRead.variables : null}
-            onMarkRead={(id) => markRead.mutate(id)}
+            pendingId={markRead.isPending ? (Array.isArray(markRead.variables) ? 'all' : markRead.variables ?? null) : null}
+            onMarkRead={(ids) => markRead.mutate(ids, {
+              onError: (error) => setFeedback({
+                tone: 'danger',
+                text: error instanceof Error ? error.message : 'Could not mark notifications as read.',
+              }),
+            })}
           />
         </Card>
 

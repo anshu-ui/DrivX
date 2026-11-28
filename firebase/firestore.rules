@@ -500,6 +500,15 @@ service cloud.firestore {
       }
     }
 
+    // WhatsApp messages contain contact details and support content. They are
+    // received and processed only by trusted Cloud Functions, never clients.
+    match /whatsappInboundMessages/{messageId} {
+      allow read, write: if false;
+    }
+    match /whatsappConversationLinks/{conversationId} {
+      allow read, write: if false;
+    }
+
     // ----------------------------------------------------------- adminAuditLogs
     // Append-only record of every privileged human action.
     match /adminAuditLogs/{logId} {

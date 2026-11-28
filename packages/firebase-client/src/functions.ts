@@ -63,6 +63,8 @@ const hostingCallableNames = new Set([
   'claimDriverReferralCode',
   'manageRewardsAdmin',
   'manageAdminAnnouncements',
+  'askAppSupport',
+  'replySupportTicket',
   'requestDriverRewardPayout',
   'createTripTrackingShare',
   'getDriverEarningsSummary',

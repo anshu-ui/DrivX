@@ -37,6 +37,7 @@ module.exports = ({ config }) => {
     ...new Set([
       ...(base.plugins ?? []),
       ...(config.plugins ?? []),
+      'expo-system-ui',
       '@react-native-firebase/app',
       '@react-native-firebase/auth',
       '@react-native-firebase/analytics',

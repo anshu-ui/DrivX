@@ -1,7 +1,7 @@
 import { onRequest } from 'firebase-functions/v2/https';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { authAdmin } from '../lib/admin';
-import { CALLABLE_OPTIONS } from '../lib/config';
+import { CALLABLE_OPTIONS, GEMINI_API_KEY } from '../lib/config';
 import { callerFromVerifiedToken, requireAdminCaller, requireCustomerCaller, requireDriverCaller, requireDriverForNewWorkCaller, requireVerifiedDriverCaller } from '../lib/guards';
 import { acceptDutyTermsForCaller } from './duty';
 import { publishCustomerLocationForCaller, publishDriverLocationForCaller, respondToAssignmentForCaller, setAvailabilityForCaller, startTripApproachForCaller } from './dispatch';
@@ -12,6 +12,8 @@ import { resolvePlaceForCaller, reverseGeocodeForCaller, searchPlacesForCaller }
 import { claimDriverReferralCodeForCaller, claimReferralCodeForCaller, getRewardsForCaller, manageRewardsAdminForCaller, requestDriverRewardPayoutForCaller } from './rewards';
 import { createTripTrackingShareForCaller, readPublicTripTracking, trackingSharePage } from './tripTrackingShare';
 import { manageAdminAnnouncementsForCaller } from './adminAnnouncements';
+import { askAppSupportForCaller } from './whatsappProcessor';
+import { replySupportTicketForCaller } from './supportTickets';
 import { getAdminDriverEarningsReportForCaller, getDriverEarningsSummaryForCaller } from './driverEarnings';
 import { getTripInvoiceArchiveForCaller, getTripInvoiceDownloadUrlForCaller } from '../lib/tripInvoices';
 
@@ -58,6 +60,10 @@ const handlers = {
     manageRewardsAdminForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
   manageAdminAnnouncements: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     manageAdminAnnouncementsForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
+  askAppSupport: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    askAppSupportForCaller(callerFromVerifiedToken(uid, claims), data),
+  replySupportTicket: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    replySupportTicketForCaller(callerFromVerifiedToken(uid, claims), data),
   requestDriverRewardPayout: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     requestDriverRewardPayoutForCaller(requireDriverCaller(callerFromVerifiedToken(uid, claims)), data),
   getDriverEarningsSummary: async (uid: string, claims: Record<string, unknown>) =>
@@ -80,7 +86,7 @@ const driverActions = new Set(['claimDriverReferralCode', 'requestDriverRewardPa
 const adminActions = new Set(['manageRewardsAdmin', 'manageAdminAnnouncements', 'getAdminDriverEarningsReport']);
 // Device-token operations need a valid Firebase identity but are available to
 // both customer and driver accounts. Helpers scope writes to that token's uid.
-const selfServiceActions = new Set(['registerDeviceToken', 'unregisterDeviceToken', 'createTripTrackingShare', 'getTripInvoiceDownloadUrl', 'getTripInvoiceArchive']);
+const selfServiceActions = new Set(['registerDeviceToken', 'unregisterDeviceToken', 'createTripTrackingShare', 'getTripInvoiceDownloadUrl', 'getTripInvoiceArchive', 'askAppSupport', 'replySupportTicket']);
 
 const httpStatus: Record<string, number> = {
   'invalid-argument': 400,
@@ -109,6 +115,7 @@ export const driverGateway = onRequest(
     timeoutSeconds: CALLABLE_OPTIONS.timeoutSeconds,
     cors: CALLABLE_OPTIONS.cors,
     invoker: 'public',
+    secrets: [GEMINI_API_KEY],
   },
   async (request, response) => {
     // The public share page and its narrowly scoped location poll use an

@@ -334,6 +334,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               privacy: {
                 shareTripWithContact: false,
                 marketingOptIn: false,
+                whatsappMarketingOptIn: false,
                 preciseLocationWhileIdle: false,
               },
               emergencyContact: { name: null, phoneE164: null, sharesLiveLocation: false },

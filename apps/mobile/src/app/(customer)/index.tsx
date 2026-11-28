@@ -151,18 +151,23 @@ function Marker({ kind }: { kind: 'pickup' | 'dropoff' }) {
 
 export default function CustomerHome() {
   const theme = useTheme();
-  const entrance = useRef(new Animated.Value(0)).current;
+  const [entrance] = useState(() => new Animated.Value(0));
   const { width } = useWindowDimensions();
   const wide = width >= 1080;
   const { user } = useSession();
+  const userId = user?.uid ?? null;
   const profile = useCustomerProfile();
   const savedPlaces = useSavedPlaces();
   const options = useBookingOptions();
   const catalogue = useEnabledServiceCatalogue();
   const booking = useCreateBooking();
-  const [rewardCheckout, setRewardCheckout] = useState<{ walletPaise: number; milesPoints: number } | null>(null);
   const [rewardsReload, setRewardsReload] = useState(0);
-  const [rewardsLoadError, setRewardsLoadError] = useState(false);
+  const [rewardLoadState, setRewardLoadState] = useState<{
+    userId: string;
+    reload: number;
+    account: { walletPaise: number; milesPoints: number } | null;
+    error: boolean;
+  } | null>(null);
   const [couponCode, setCouponCode] = useState('');
   const [couponPreview, setCouponPreview] = useState<{
     identity: string;
@@ -171,29 +176,28 @@ export default function CustomerHome() {
     discountPaise: number;
     customerPayablePaise: number;
   } | null>(null);
-  const [couponPreviewBusy, setCouponPreviewBusy] = useState(false);
-  const [couponPreviewError, setCouponPreviewError] = useState<string | null>(null);
+  const [couponPreviewPendingIdentity, setCouponPreviewPendingIdentity] = useState<string | null>(null);
+  const [couponPreviewErrorState, setCouponPreviewErrorState] = useState<{ identity: string; message: string } | null>(null);
   const [useWallet, setUseWallet] = useState(false);
   const [useMiles, setUseMiles] = useState(false);
   const [gstDetailsOpen, setGstDetailsOpen] = useState(false);
   const [gstBusinessName, setGstBusinessName] = useState('');
   const [gstin, setGstin] = useState('');
   const [gstDetailsError, setGstDetailsError] = useState<string | null>(null);
+  const [whatsappUpdatesOptIn, setWhatsappUpdatesOptIn] = useState(false);
 
   useEffect(() => {
+    if (!userId) return;
     let active = true;
-    if (!user) {
-      setRewardCheckout(null);
-      setRewardsLoadError(false);
-      return () => { active = false; };
-    }
-    setRewardCheckout(null);
-    setRewardsLoadError(false);
     void callFunction<{ role: 'customer' }, { account: { walletPaise: number; milesPoints: number } }>(firebase(), 'getRewards', { role: 'customer' })
-      .then((result) => { if (active) setRewardCheckout(result.account); })
-      .catch(() => { if (active) { setRewardCheckout(null); setRewardsLoadError(true); } });
+      .then((result) => { if (active) setRewardLoadState({ userId, reload: rewardsReload, account: result.account, error: false }); })
+      .catch(() => { if (active) setRewardLoadState({ userId, reload: rewardsReload, account: null, error: true }); });
     return () => { active = false; };
-  }, [user, rewardsReload]);
+  }, [userId, rewardsReload]);
+
+  const hasCurrentRewards = Boolean(userId && rewardLoadState?.userId === userId && rewardLoadState.reload === rewardsReload);
+  const rewardCheckout = hasCurrentRewards ? rewardLoadState?.account ?? null : null;
+  const rewardsLoadError = hasCurrentRewards && rewardLoadState?.error === true;
 
   useEffect(() => {
     Animated.timing(entrance, { toValue: 1, duration: 320, useNativeDriver: true }).start();
@@ -288,15 +292,15 @@ export default function CustomerHome() {
   const outcome = quote.data;
   const breakdown = outcome && !outcome.failed ? outcome.quote.breakdown : null;
   const normalizedCouponCode = couponCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
+  const couponPreviewBusy = couponPreviewPendingIdentity === identity;
+  const couponPreviewError = couponPreviewErrorState?.identity === identity ? couponPreviewErrorState.message : null;
+  const setCouponPreviewError = (message: string | null) => {
+    setCouponPreviewErrorState(message ? { identity, message } : null);
+  };
   const activeCoupon = couponPreview?.identity === identity && couponPreview.couponCode === normalizedCouponCode
     ? couponPreview
     : null;
   const displayedPayablePaise = activeCoupon?.customerPayablePaise ?? breakdown?.totalPaise ?? null;
-
-  useEffect(() => {
-    setCouponPreview(null);
-    setCouponPreviewError(null);
-  }, [identity]);
 
   /*
    * A price that moves on the *same* trip has to be said out loud before the
@@ -829,7 +833,7 @@ export default function CustomerHome() {
                                 setCouponPreviewError('Enter a coupon code and add pickup and destination first.');
                                 return;
                               }
-                              setCouponPreviewBusy(true);
+                              setCouponPreviewPendingIdentity(identity);
                               setCouponPreviewError(null);
                               setCouponPreview(null);
                               try {
@@ -860,7 +864,7 @@ export default function CustomerHome() {
                               } catch (error) {
                                 setCouponPreviewError(error instanceof Error ? error.message : 'Could not apply this coupon.');
                               } finally {
-                                setCouponPreviewBusy(false);
+                                setCouponPreviewPendingIdentity((pendingIdentity) => pendingIdentity === identity ? null : pendingIdentity);
                               }
                             }}
                             disabled={!normalizedCouponCode || !pickup || !destination || couponPreviewBusy}
@@ -906,26 +910,52 @@ export default function CustomerHome() {
                         Add both places to see the fare.
                       </Text>
                     )}
-                    <Card tone="inset" style={{ gap: theme.spacing.xs }}>
+                    <Card tone="inset" style={{ gap: theme.spacing.sm, padding: theme.spacing.md }}>
                       <Pressable
                         accessibilityRole="button"
                         accessibilityState={{ expanded: gstDetailsOpen }}
                         onPress={() => { setGstDetailsOpen((open) => !open); setGstDetailsError(null); }}
-                        style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm }}
+                        style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm }}
                       >
-                        <View style={{ flex: 1 }}>
-                          <Text variant="label" tone="brand">Add GST details for your invoice</Text>
-                          <Text variant="caption" tone="muted">Optional business GSTIN for the 5% fare GST line.</Text>
+                        <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
+                          <Ionicons name="receipt-outline" size={20} color={theme.colors.primary} />
                         </View>
-                        <Ionicons name={gstDetailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.primary} />
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <Text variant="label" tone="brand">Business invoice details</Text>
+                          <Text variant="caption" tone="muted">Optional · Add a GSTIN for your business invoice.</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                          <Text variant="caption" tone="brand">{gstDetailsOpen ? 'Hide' : 'Add'}</Text>
+                          <Ionicons name={gstDetailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.primary} />
+                        </View>
                       </Pressable>
                       {gstDetailsOpen ? <View style={{ gap: theme.spacing.sm }}>
-                        <TextInput value={gstBusinessName} onChangeText={setGstBusinessName} placeholder="Business name" placeholderTextColor={theme.colors.textFaint} accessibilityLabel="GST invoice business name" maxLength={120} style={{ minHeight: 44, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, paddingHorizontal: 12, color: theme.colors.text }} />
-                        <TextInput value={gstin} onChangeText={(value) => setGstin(value.toUpperCase().replace(/\s/g, ''))} placeholder="15-character GSTIN" placeholderTextColor={theme.colors.textFaint} accessibilityLabel="Customer GSTIN" autoCapitalize="characters" maxLength={15} style={{ minHeight: 44, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, paddingHorizontal: 12, color: theme.colors.text }} />
-                        <Text variant="caption" tone="faint">Leave both empty for a personal invoice. If you add GST details, both fields must be valid.</Text>
+                        <View style={{ gap: 6 }}>
+                          <Text variant="caption" tone="muted">Registered business name</Text>
+                          <TextInput value={gstBusinessName} onChangeText={setGstBusinessName} placeholder="e.g. Acme Private Limited" placeholderTextColor={theme.colors.textFaint} accessibilityLabel="GST invoice business name" autoCapitalize="words" maxLength={120} style={{ minHeight: 50, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 14, paddingHorizontal: 14, backgroundColor: theme.colors.surface, color: theme.colors.text }} />
+                        </View>
+                        <View style={{ gap: 6 }}>
+                          <Text variant="caption" tone="muted">GSTIN</Text>
+                          <TextInput value={gstin} onChangeText={(value) => setGstin(value.toUpperCase().replace(/\s/g, ''))} placeholder="15-character GSTIN" placeholderTextColor={theme.colors.textFaint} accessibilityLabel="Customer GSTIN" autoCapitalize="characters" autoCorrect={false} maxLength={15} style={{ minHeight: 50, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 14, paddingHorizontal: 14, backgroundColor: theme.colors.surface, color: theme.colors.text, letterSpacing: 0.5 }} />
+                        </View>
+                        <Text variant="caption" tone="faint">We’ll print these details on your trip invoice. Leave both blank for a personal invoice; enter both to continue.</Text>
                         {gstDetailsError ? <Text variant="caption" tone="danger" accessibilityRole="alert">{gstDetailsError}</Text> : null}
                       </View> : null}
                     </Card>
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: whatsappUpdatesOptIn }}
+                      onPress={() => setWhatsappUpdatesOptIn((checked) => !checked)}
+                      style={{ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs }}
+                    >
+                      <View style={{ width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: whatsappUpdatesOptIn ? theme.colors.primary : theme.colors.border, backgroundColor: whatsappUpdatesOptIn ? theme.colors.primary : theme.colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+                        {whatsappUpdatesOptIn ? <Ionicons name="checkmark" size={16} color={theme.colors.textOnBrand} /> : null}
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text variant="label">Send booking and driver updates on WhatsApp</Text>
+                        <Text variant="caption" tone="muted">We’ll use the verified number on your DrivX account. You can opt out any time.</Text>
+                      </View>
+                    </Pressable>
                     {startTooSoon ? (
                       <Card tone="inset" style={{ gap: theme.spacing.xs }}>
                         <Text variant="label" tone="danger" accessibilityRole="alert">Pickup time is too soon</Text>
@@ -978,6 +1008,7 @@ export default function CustomerHome() {
                             couponCode: activeCoupon?.couponCode,
                             redeemWalletPaise: useWallet ? (rewardCheckout?.walletPaise ?? 0) : 0,
                             redeemMilesPoints: useMiles ? (rewardCheckout?.milesPoints ?? 0) : 0,
+                            whatsappUpdatesOptIn,
                             ...(hasTaxDetails ? { customerTaxDetails: { businessName: cleanBusinessName, gstin: cleanGstin } } : {}),
                             idempotencyKey,
                           },

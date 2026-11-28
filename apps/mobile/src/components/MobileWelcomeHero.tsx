@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Card, Text, useTheme } from '@drivx/ui';
@@ -13,7 +13,7 @@ type MobileWelcomeHeroProps = {
 /** Welcome and route preview shared by the customer and driver home screens. */
 export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroProps) {
   const theme = useTheme();
-  const pulse = useRef(new Animated.Value(0.55)).current;
+  const [pulse] = useState(() => new Animated.Value(0.55));
   const [hour, setHour] = useState(() => new Date().getHours());
 
   useEffect(() => {

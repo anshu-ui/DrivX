@@ -1,16 +1,54 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { useForm } from 'react-hook-form';
 import { indiaPhoneSchema } from '@drivx/domain';
 import { Button, Card, Field, Screen, Text, useTheme } from '@drivx/ui';
 import { useSession } from '../features/auth/AuthProvider';
-import { AuthUnavailableError, type PhoneSession } from '@drivx/firebase-client';
+import { type PhoneSession } from '@drivx/firebase-client';
 import { firebase, drivxAuth } from '../lib/firebase';
 import { BrandMark } from '../components/BrandMark';
 import { appSurface, isCombinedApp } from '../lib/appSurface';
 
 type PhoneForm = { phone: string };
+
+const OTP_RESEND_DELAY_SECONDS = 30;
+
+function phoneAuthErrorMessage(error: unknown): string {
+  const value = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof value?.code === 'string' ? value.code.toLowerCase() : '';
+  const message = typeof value?.message === 'string' ? value.message : String(error ?? '');
+  const details = `${code} ${message}`.toLowerCase();
+
+  if (code === 'auth/too-many-requests') {
+    return 'Firebase has temporarily limited OTP requests. Wait a minute before trying again; repeated requests can extend the limit.';
+  }
+  if (details.includes('error code:39') || details.includes('error code: 39')) {
+    return 'The OTP service returned a temporary error (39). Wait a minute, then request one fresh code. If it keeps happening, contact DrivX support; it is not caused by the code you entered.';
+  }
+  if (
+    ['auth/code-expired', 'auth/session-expired', 'auth/invalid-verification-id'].includes(code) ||
+    details.includes('session-expired') ||
+    details.includes('code-expired')
+  ) {
+    return 'This OTP has expired. Tap “Resend code” for a fresh OTP, then enter the newest message.';
+  }
+  if (
+    ['auth/invalid-verification-code', 'auth/invalid-credential'].includes(code) ||
+    details.includes('invalid verification code')
+  ) {
+    return 'That code does not match the latest OTP. Check the newest SMS or resend a fresh code.';
+  }
+
+  return message || 'Firebase could not complete phone sign-in. Request a fresh code and try again.';
+}
+
+function shouldApplyOtpCooldown(error: unknown): boolean {
+  const value = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof value?.code === 'string' ? value.code.toLowerCase() : '';
+  const message = typeof value?.message === 'string' ? value.message.toLowerCase() : '';
+  return code === 'auth/too-many-requests' || message.includes('error code:39') || message.includes('error code: 39');
+}
 
 export default function SignIn() {
   const theme = useTheme();
@@ -21,6 +59,7 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [otpWaitSeconds, setOtpWaitSeconds] = useState(0);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     if (otpWaitSeconds <= 0) return undefined;
@@ -41,32 +80,25 @@ export default function SignIn() {
   // same verification id be submitted twice, which Auth refuses.
   if (status === 'signed_in') return <Redirect href="/" />;
 
-  const onSubmitPhone = handleSubmit(async () => {
-    const parsed = indiaPhoneSchema.safeParse(phone);
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? 'Check the mobile number.');
-      return;
-    }
-    if (otpWaitSeconds > 0) return;
+  const requestOtp = async (e164: string) => {
+    if (busyRef.current || otpWaitSeconds > 0) return;
+    busyRef.current = true;
     setError(null);
     setBusy(true);
     try {
-      // In emulator mode this asks the Auth emulator for its own code and shows
-      // it below, because no SMS can be delivered locally. A development build
-      // with @react-native-firebase/auth sends the real SMS; see README.
-      const started = await drivxAuth().sendOtp(parsed.data);
+      // Always replace the active verification session with Firebase's latest
+      // verification ID. The previous SMS must not be submitted to a new session.
+      const started = await drivxAuth().sendOtp(e164);
       setSession(started);
+      setCode('');
       setStep('otp');
+      setOtpWaitSeconds(OTP_RESEND_DELAY_SECONDS);
     } catch (err) {
-      const message = (err as AuthUnavailableError).message ?? String(err);
-      const code = (err as { code?: string }).code;
+      const message = phoneAuthErrorMessage(err);
+      if (shouldApplyOtpCooldown(err)) setOtpWaitSeconds(60);
+      const code = (err as { code?: string } | null)?.code;
       const isLocalWeb = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
-      if (code === 'auth/too-many-requests') {
-        setOtpWaitSeconds(60);
-        setError(
-          'Firebase has temporarily limited OTP requests for this number or network. Wait before trying again; repeated attempts can extend the restriction.',
-        );
-      } else if (!emulatorMode && code === 'auth/invalid-app-credential' && isLocalWeb) {
+      if (!emulatorMode && code === 'auth/invalid-app-credential' && isLocalWeb) {
         setError('Real SMS OTP cannot be requested from this localhost preview. Open the deployed DrivX site on an authorized Firebase domain to test live OTP.');
       } else {
         setError(
@@ -76,12 +108,33 @@ export default function SignIn() {
         );
       }
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
+  };
+
+  const onSubmitPhone = handleSubmit(async () => {
+    const parsed = indiaPhoneSchema.safeParse(phone);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Check the mobile number.');
+      return;
+    }
+    if (otpWaitSeconds > 0) return;
+    await requestOtp(parsed.data);
   });
 
+  const onResendCode = async () => {
+    const parsed = indiaPhoneSchema.safeParse(phone);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Check the mobile number.');
+      return;
+    }
+    await requestOtp(parsed.data);
+  };
+
   const onSubmitCode = async () => {
-    if (!session) return;
+    if (!session || code.trim().length !== 6 || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -89,8 +142,12 @@ export default function SignIn() {
       // onAuthStateChanged owns the transition; this only waits for it.
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That code did not match. Request a new one.');
+      const message = phoneAuthErrorMessage(err);
+      if (/expired/i.test(message)) setCode('');
+      if (shouldApplyOtpCooldown(err)) setOtpWaitSeconds(60);
+      setError(message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -178,7 +235,21 @@ export default function SignIn() {
                   />
                 </View>
               ) : null}
-              <Button label="Verify and continue" onPress={onSubmitCode} loading={busy} fullWidth />
+              <Button
+                label="Verify and continue"
+                onPress={onSubmitCode}
+                loading={busy}
+                disabled={code.trim().length !== 6}
+                fullWidth
+              />
+              <Button
+                label={otpWaitSeconds > 0 ? `Resend code in ${otpWaitSeconds}s` : 'Resend code'}
+                onPress={onResendCode}
+                loading={busy}
+                disabled={otpWaitSeconds > 0}
+                appearance="secondary"
+                size="sm"
+              />
               <Button
                 label="Change number"
                 onPress={() => {

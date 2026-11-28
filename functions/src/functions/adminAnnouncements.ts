@@ -1,12 +1,14 @@
 import { FieldPath, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { createHash } from 'node:crypto';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { z } from 'zod';
 import { notificationPath } from '@drivx/domain';
 import { db, serverTimestamp, writeAuditLog } from '../lib/admin';
-import { REGION } from '../lib/config';
+import { REGION, WHATSAPP_ACCESS_TOKEN, WHATSAPP_MARKETING_TEMPLATE_NAME, WHATSAPP_PHONE_NUMBER_ID } from '../lib/config';
 import { failedPrecondition, parseInput } from '../lib/errors';
 import { requireAdminCaller, type Caller } from '../lib/guards';
 import { deliverInbox } from '../lib/notify';
+import { sendWhatsAppTemplateText } from '../lib/whatsapp';
 
 const audienceSchema = z.enum(['all', 'customers', 'drivers']);
 const requestSchema = z.discriminatedUnion('action', [
@@ -16,12 +18,19 @@ const requestSchema = z.discriminatedUnion('action', [
     title: z.string().trim().min(1).max(80),
     body: z.string().trim().min(1).max(500),
     audience: audienceSchema,
+    sendApp: z.boolean().default(true),
+    sendWhatsApp: z.boolean().default(false),
   }),
   z.object({ action: z.literal('repeat'), announcementId: z.string().trim().min(1).max(160) }),
   z.object({ action: z.literal('withdraw'), announcementId: z.string().trim().min(1).max(160) }),
 ]);
 
 type Audience = z.infer<typeof audienceSchema>;
+
+function configuredWhatsAppMarketingTemplateName(): string {
+  const name = WHATSAPP_MARKETING_TEMPLATE_NAME.value().trim();
+  return name === 'NOT_CONFIGURED' ? '' : name;
+}
 
 async function audienceUids(audience: Audience): Promise<string[]> {
   const profileCollections = audience === 'all'
@@ -79,6 +88,8 @@ export async function manageAdminAnnouncementsForCaller(caller: Caller, raw: unk
     const createdAtMs = Date.now();
     const record = {
       title, body, audience: audience.data, status: 'queued', actorUid: caller.uid,
+      sendApp: source.sendApp !== false,
+      sendWhatsApp: source.sendWhatsApp === true,
       repeatedFromId: original.id, createdAtMs, createdAt: serverTimestamp(), recipientCount: 0,
     };
     await ref.create(record);
@@ -96,16 +107,22 @@ export async function manageAdminAnnouncementsForCaller(caller: Caller, raw: unk
     await ref.set({ status: 'withdrawn', withdrawnAtMs: Date.now(), withdrawnByUid: caller.uid, withdrawnAt: serverTimestamp() }, { merge: true });
     // Removes the DrivX inbox copy. A push already displayed by the phone OS
     // cannot be recalled after FCM has delivered it.
-    await removeInboxCopies(input.announcementId, audience.data);
+    if (data.sendApp !== false) await removeInboxCopies(input.announcementId, audience.data);
     await writeAuditLog({ actorUid: caller.uid, actorRole: 'admin', action: 'withdraw_app_announcement', targetType: 'admin_announcement', targetId: input.announcementId, before: data, after: { status: 'withdrawn' } });
     return { ok: true, id: input.announcementId, status: 'withdrawn' as const };
   }
 
   if (!input.title || !input.body) throw failedPrecondition('Enter both a notification title and message.');
+  if (!input.sendApp && !input.sendWhatsApp) throw failedPrecondition('Choose at least one delivery channel.');
+  if (input.sendWhatsApp && !configuredWhatsAppMarketingTemplateName()) {
+    throw failedPrecondition('WhatsApp coupon delivery is not ready yet. Add and approve the DrivX marketing message template in Meta, then configure its template name. The app notification was not sent.');
+  }
   const ref = announcements.doc();
   const createdAtMs = Date.now();
   const record = {
     title: input.title, body: input.body, audience: input.audience, status: 'queued',
+    sendApp: input.sendApp,
+    sendWhatsApp: input.sendWhatsApp,
     actorUid: caller.uid, createdAtMs, createdAt: serverTimestamp(), recipientCount: 0,
   };
   await ref.create(record);
@@ -115,7 +132,7 @@ export async function manageAdminAnnouncementsForCaller(caller: Caller, raw: unk
 
 /** Durable inbox write plus an opted-in FCM push; withdrawals clean up inbox copies. */
 export const adminAnnouncementCreated = onDocumentCreated(
-  { region: REGION, document: 'adminAnnouncements/{announcementId}', retry: true, timeoutSeconds: 540, memory: '512MiB' },
+  { region: REGION, document: 'adminAnnouncements/{announcementId}', secrets: [WHATSAPP_ACCESS_TOKEN], retry: true, timeoutSeconds: 540, memory: '512MiB' },
   async (event) => {
     const snapshot = event.data;
     if (!snapshot) return;
@@ -125,10 +142,19 @@ export const adminAnnouncementCreated = onDocumentCreated(
     if (!audience.success) throw failedPrecondition('Announcement audience is invalid.');
     const targets = await audienceUids(audience.data);
     let recipientCount = 0;
+    let whatsappRecipientCount = 0;
+    let whatsappFailureCount = 0;
+    const sendApp = initial.sendApp !== false;
+    const sendWhatsApp = initial.sendWhatsApp === true;
+    const whatsappTemplateName = sendWhatsApp ? configuredWhatsAppMarketingTemplateName() : '';
+    const whatsappPhoneNumberId = WHATSAPP_PHONE_NUMBER_ID.value().replace(/\D/g, '');
+    if (sendWhatsApp && (!whatsappTemplateName || !whatsappPhoneNumberId || !WHATSAPP_ACCESS_TOKEN.value())) {
+      throw failedPrecondition('WhatsApp marketing sender or approved template is not configured.');
+    }
     for (let offset = 0; offset < targets.length; offset += 20) {
       const current = await snapshot.ref.get();
       if (!current.exists || current.get('status') === 'withdrawn') {
-        await removeInboxCopies(event.params.announcementId, audience.data);
+        if (sendApp) await removeInboxCopies(event.params.announcementId, audience.data);
         return;
       }
       const page = targets.slice(offset, offset + 20);
@@ -138,31 +164,84 @@ export const adminAnnouncementCreated = onDocumentCreated(
         const status = account?.get('accountStatus');
         return account?.exists && status !== 'suspended' && status !== 'deleted' && status !== 'deletion_requested';
       });
-      const results = await Promise.all(activeUids.map((uid) => deliverInbox({
-        uid,
-        surface: initial.audience === 'all' ? 'all' : initial.audience === 'drivers' ? 'driver' : 'customer',
-        id: `announcement_${event.params.announcementId}`,
-        type: 'announcement',
-        title: String(initial.title),
-        body: String(initial.body),
-        route: null,
-        bookingId: null,
-        data: { announcementId: event.params.announcementId },
-      })));
-      recipientCount += results.filter(Boolean).length;
-      const failedUids = activeUids.filter((_, index) => !results[index]);
-      if (failedUids.length) {
-        const inboxDocs = await db().getAll(...failedUids.map((uid) => db().doc(notificationPath(uid, `announcement_${event.params.announcementId}`))));
-        if (inboxDocs.some((doc) => !doc.exists)) throw new Error('Announcement inbox delivery did not complete; retrying fan-out.');
-        recipientCount += failedUids.length;
+      if (sendApp) {
+        const results = await Promise.all(activeUids.map((uid) => deliverInbox({
+          uid,
+          surface: initial.audience === 'all' ? 'all' : initial.audience === 'drivers' ? 'driver' : 'customer',
+          id: `announcement_${event.params.announcementId}`,
+          type: 'announcement',
+          title: String(initial.title),
+          body: String(initial.body),
+          route: null,
+          bookingId: null,
+          data: { announcementId: event.params.announcementId },
+        })));
+        recipientCount += results.filter(Boolean).length;
+        const failedUids = activeUids.filter((_, index) => !results[index]);
+        if (failedUids.length) {
+          const inboxDocs = await db().getAll(...failedUids.map((uid) => db().doc(notificationPath(uid, `announcement_${event.params.announcementId}`))));
+          if (inboxDocs.some((doc) => !doc.exists)) throw new Error('Announcement inbox delivery did not complete; retrying fan-out.');
+          recipientCount += failedUids.length;
+        }
+      }
+
+      if (sendWhatsApp) {
+        for (const uid of activeUids) {
+          const [account, customer, driver] = await Promise.all([
+            db().doc(`users/${uid}`).get(),
+            audience.data === 'drivers' ? Promise.resolve(null) : db().doc(`customerProfiles/${uid}`).get(),
+            audience.data === 'customers' ? Promise.resolve(null) : db().doc(`driverProfiles/${uid}`).get(),
+          ]);
+          const customerOptedIn = customer?.get('privacy.whatsappMarketingOptIn') === true;
+          const driverOptedIn = driver?.get('whatsappMarketingOptIn') === true;
+          if (!customerOptedIn && !driverOptedIn) continue;
+          const phone = String(account.get('phoneNumberE164') ?? customer?.get('contactPhoneE164') ?? (driverOptedIn ? driver?.get('phoneE164') : '') ?? '').trim();
+          if (!/^\+\d{10,15}$/.test(phone)) continue;
+
+          // One opt-in recipient gets one copy even if a single account holds
+          // both roles. Delivery records make a retried announcement idempotent.
+          const deliveryId = createHash('sha256').update(`${event.params.announcementId}:${uid}:${phone}`).digest('hex');
+          const deliveryRef = db().doc(`whatsappAnnouncementDeliveries/${deliveryId}`);
+          const previous = await deliveryRef.get();
+          if (previous.get('status') === 'sent' || previous.get('status') === 'sending') continue;
+          await deliveryRef.set({
+            id: deliveryId,
+            announcementId: event.params.announcementId,
+            uid,
+            audience: audience.data,
+            recipient: phone,
+            status: 'sending',
+            updatedAtMs: Date.now(),
+          }, { merge: true });
+          try {
+            const providerMessageId = await sendWhatsAppTemplateText({
+              phoneNumberId: whatsappPhoneNumberId,
+              recipientE164: phone,
+              templateName: whatsappTemplateName,
+              variables: [String(initial.title).slice(0, 80), String(initial.body).slice(0, 500)],
+            });
+            await deliveryRef.set({ status: 'sent', providerMessageId, sentAtMs: Date.now(), updatedAtMs: Date.now(), error: null }, { merge: true });
+            whatsappRecipientCount += 1;
+          } catch (error) {
+            const code = error instanceof Error ? error.message.match(/^whatsapp_[a-z0-9_]+/)?.[0] ?? 'whatsapp_delivery_failed' : 'whatsapp_delivery_failed';
+            await deliveryRef.set({ status: 'failed', error: code, updatedAtMs: Date.now() }, { merge: true });
+            whatsappFailureCount += 1;
+          }
+        }
       }
     }
 
     const final = await snapshot.ref.get();
     if (!final.exists || final.get('status') === 'withdrawn') {
-      await removeInboxCopies(event.params.announcementId, audience.data);
+      if (sendApp) await removeInboxCopies(event.params.announcementId, audience.data);
       return;
     }
-    await snapshot.ref.set({ status: 'sent', recipientCount, processedAtMs: Date.now(), processedAt: serverTimestamp() }, { merge: true });
+    await snapshot.ref.set({
+      status: 'sent', recipientCount,
+      whatsappStatus: !sendWhatsApp ? 'not_requested' : whatsappFailureCount > 0 ? 'partial' : whatsappRecipientCount > 0 ? 'sent' : 'no_opted_in_recipients',
+      whatsappRecipientCount,
+      whatsappFailureCount,
+      processedAtMs: Date.now(), processedAt: serverTimestamp(),
+    }, { merge: true });
   },
 );

@@ -50,6 +50,7 @@ async function provisionAccount({
           privacy: {
             shareTripWithContact: false,
             marketingOptIn: false,
+            whatsappMarketingOptIn: false,
             preciseLocationWhileIdle: false,
           },
           emergencyContact: { name: null, phoneE164: null, sharesLiveLocation: false },
@@ -90,6 +91,7 @@ async function provisionAccount({
         privacy: {
           shareTripWithContact: false,
           marketingOptIn: false,
+          whatsappMarketingOptIn: false,
           preciseLocationWhileIdle: false,
         },
         emergencyContact: { name: null, phoneE164: null, sharesLiveLocation: false },
@@ -261,6 +263,8 @@ export const beginDriverOnboarding = onCall(CALLABLE_OPTIONS, async (request: Ca
       phoneE164: phone,
       photoUrl: null,
       languages: ['en'],
+      whatsappUpdatesOptIn: false,
+      whatsappMarketingOptIn: false,
       zoneId: 'delhi-ncr',
       serviceAreas: [],
       vehicleMake: null,

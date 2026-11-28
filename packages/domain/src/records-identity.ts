@@ -51,6 +51,7 @@ export type CustomerProfileRecord = {
   privacy: {
     shareTripWithContact: boolean;
     marketingOptIn: boolean;
+    whatsappMarketingOptIn?: boolean;
     preciseLocationWhileIdle: false;
   };
   /** Emergency contact used by trip sharing and the panic flow. */

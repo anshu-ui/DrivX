@@ -556,6 +556,7 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
         reference,
         customerUid: caller.uid,
         customerTaxDetails: input.customerTaxDetails ?? null,
+        whatsappUpdatesOptIn: input.whatsappUpdatesOptIn === true,
         assignedDriverUid: null,
         // The customer's copy of the driver lands beside the uid, written by the
         // server when a driver is assigned. Nothing before that has a face to show.

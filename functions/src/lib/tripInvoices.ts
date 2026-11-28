@@ -1,11 +1,19 @@
 import { createHash } from 'node:crypto';
 import { bucket, db, epochMs, serverTimestamp } from './admin';
-import { RESEND_API_KEY, RESEND_FROM_EMAIL } from './config';
+import {
+  RESEND_API_KEY,
+  RESEND_FROM_EMAIL,
+  WHATSAPP_ACCESS_TOKEN,
+  WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME,
+  WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME,
+  WHATSAPP_PHONE_NUMBER_ID,
+} from './config';
 import { CUSTOMER_CARE_CONTACTS, COMMISSION_TERMS, driverTripSplitFor, gstComponentsFor, gstTypeForRoute, readCommissionSnapshot } from '@drivx/domain';
 import type { GstType } from '@drivx/domain';
 import type { Caller } from './guards';
 import { billableCompletion, configuredCommissionTerms } from './dues';
 import { failedPrecondition, invalidArgument, permissionDenied } from './errors';
+import { sendWhatsAppPdf } from './whatsapp';
 
 type Data = Record<string, unknown>;
 type InvoiceSide = 'customer' | 'driver';
@@ -480,6 +488,156 @@ async function storeTripInvoicePdf(
   }
 }
 
+async function whatsappServiceWindowOpen(phoneNumberId: string, phone: string): Promise<boolean> {
+  const key = createHash('sha256').update(`${phoneNumberId}:${phone.replace(/\D/g, '')}`).digest('hex');
+  const link = await db().doc(`whatsappConversationLinks/${key}`).get();
+  const lastInboundAtMs = epochMs(link.get('lastInboundAtMs')) ?? 0;
+  return lastInboundAtMs > 0 && Date.now() - lastInboundAtMs < 24 * 60 * 60 * 1000;
+}
+
+function invoiceTemplateName(side: InvoiceSide): string {
+  const configured = (side === 'customer'
+    ? WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME.value()
+    : WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME.value()).trim();
+  return configured.toUpperCase() === 'DISABLED' ? '' : configured;
+}
+
+/** Sends the same archived PDF used by email, subject to each recipient's WhatsApp opt-in. */
+async function sendTripInvoiceWhatsApp(input: {
+  bookingId: string;
+  side: InvoiceSide;
+  booking: Data;
+  invoice: Data;
+  pdf: Buffer;
+}): Promise<void> {
+  const { bookingId, side, booking, invoice, pdf } = input;
+  const invoiceRef = db().doc(`tripInvoices/${bookingId}`);
+  const invoiceNumber = text(invoice.invoiceNumber);
+  const customerUid = text(booking.customerUid);
+  const driverUid = text(booking.assignedDriverUid);
+  const uid = side === 'customer' ? customerUid : driverUid;
+  const eventId = createHash('sha256').update(`trip-invoice-whatsapp:${bookingId}:${side}`).digest('hex');
+  const eventRef = db().doc(`whatsappTripInvoiceDeliveryEvents/${eventId}`);
+  const currentEvent = await eventRef.get();
+  if (currentEvent.get('status') === 'sent') return;
+  if (!uid || !invoiceNumber || !pdf.length) {
+    await eventRef.set({ bookingId, invoiceSide: side, status: 'failed', error: 'invoice_or_recipient_missing', retryAfterMs: Date.now() + 6 * 60 * 60 * 1000, updatedAtMs: serverTimestamp() }, { merge: true });
+    await invoiceRef.set({ [side]: { whatsappStatus: 'failed', whatsappError: 'invoice_or_recipient_missing' } }, { merge: true });
+    return;
+  }
+
+  const [userSnapshot, profileSnapshot] = await Promise.all([
+    db().doc(`users/${uid}`).get(),
+    db().doc(`${side === 'customer' ? 'customerProfiles' : 'driverProfiles'}/${uid}`).get(),
+  ]);
+  const user = userSnapshot.data() ?? {};
+  const profile = profileSnapshot.data() ?? {};
+  const optedIn = side === 'customer'
+    ? booking.whatsappUpdatesOptIn === true
+    : profile.whatsappUpdatesOptIn === true;
+  const recipientPhone = text(user.phoneNumberE164, side === 'driver' ? text(profile.phoneE164) : '');
+  const recipientName = side === 'customer'
+    ? text(profile.fullName, text(user.displayName, 'DrivX customer'))
+    : text(profile.fullName, text(user.displayName, 'DrivX driver'));
+  const reference = text(booking.reference, bookingId);
+  const writeStatus = async (status: string, extra: Data = {}) => {
+    await Promise.all([
+      eventRef.set({ bookingId, invoiceSide: side, recipientUid: uid, recipient: recipientPhone || null, status, ...extra, updatedAtMs: serverTimestamp() }, { merge: true }),
+      invoiceRef.set({ [side]: { whatsappStatus: status, whatsappUpdatedAtMs: serverTimestamp(), whatsappError: typeof extra.error === 'string' ? extra.error : null } }, { merge: true }),
+    ]);
+  };
+
+  if (!optedIn) {
+    await writeStatus('awaiting_consent', { retryAfterMs: Date.now() + 6 * 60 * 60 * 1000 });
+    return;
+  }
+  const phoneNumberId = WHATSAPP_PHONE_NUMBER_ID.value().replace(/\D/g, '');
+  if (!/^\+\d{10,15}$/.test(recipientPhone) || !phoneNumberId || !WHATSAPP_ACCESS_TOKEN.value()) {
+    await writeStatus('failed', { error: 'whatsapp_sender_or_recipient_not_configured', retryAfterMs: Date.now() + 6 * 60 * 60 * 1000 });
+    return;
+  }
+
+  const inWindow = await whatsappServiceWindowOpen(phoneNumberId, recipientPhone);
+  const templateName = invoiceTemplateName(side);
+  if (!inWindow && !templateName) {
+    await writeStatus('awaiting_approved_template', {
+      requiredTemplate: side === 'customer' ? 'drivx_customer_trip_invoice (approved document header template)' : 'drivx_driver_trip_statement (approved document header template)',
+      retryAfterMs: Date.now() + 15 * 60 * 1000,
+    });
+    return;
+  }
+
+  const claimed = await db().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(eventRef);
+    const updatedAtMs = epochMs(snapshot.get('updatedAtMs'));
+    if (snapshot.get('status') === 'sent') return false;
+    if (snapshot.get('status') === 'sending' && updatedAtMs !== null && Date.now() - updatedAtMs < 10 * 60 * 1000) return false;
+    transaction.set(eventRef, {
+      bookingId, invoiceSide: side, recipientUid: uid, recipient: recipientPhone,
+      status: 'sending', updatedAtMs: serverTimestamp(),
+    }, { merge: true });
+    return true;
+  });
+  if (!claimed) return;
+
+  try {
+    const providerMessageId = await sendWhatsAppPdf({
+      phoneNumberId,
+      recipientE164: recipientPhone,
+      filename: `DrivX-${invoiceNumber}.pdf`,
+      pdf,
+      caption: `Your completed DrivX trip ${reference} invoice is attached. Invoice ${invoiceNumber}.`,
+      ...(!inWindow ? {
+        templateName,
+        templateLanguage: process.env.WHATSAPP_INVOICE_TEMPLATE_LANGUAGE?.trim() || 'en',
+        templateVariables: [recipientName, reference, invoiceNumber],
+      } : {}),
+    });
+    await writeStatus('sent', { provider: 'whatsapp_cloud_api', providerMessageId, sentAtMs: serverTimestamp(), error: null });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.match(/^whatsapp_[a-z0-9_]+/)?.[0] ?? 'whatsapp_delivery_failed' : 'whatsapp_delivery_failed';
+    await writeStatus('failed', { error: reason, retryAfterMs: Date.now() + 30 * 60 * 1000 });
+    console.error(JSON.stringify({ fn: 'sendTripInvoiceWhatsApp', bookingId, side, outcome: 'failed', code: reason }));
+  }
+}
+
+/** Retries opted-in invoice deliveries that were waiting for a window/template or temporary API recovery. */
+export async function retryWhatsAppTripInvoiceDeliveries(): Promise<void> {
+  const pending = await db().collection('whatsappTripInvoiceDeliveryEvents')
+    .where('status', 'in', ['awaiting_consent', 'awaiting_approved_template', 'failed', 'sending'])
+    .limit(60)
+    .get();
+  for (const row of pending.docs) {
+    const retryAfterMs = Number(row.get('retryAfterMs') ?? 0);
+    const updatedAtMs = epochMs(row.get('updatedAtMs'));
+    const staleSend = row.get('status') === 'sending' && updatedAtMs !== null && Date.now() - updatedAtMs >= 10 * 60 * 1000;
+    if (!staleSend && retryAfterMs > Date.now()) continue;
+    const bookingId = text(row.get('bookingId'));
+    const side = row.get('invoiceSide');
+    if (!bookingId || (side !== 'customer' && side !== 'driver')) continue;
+    const [bookingSnapshot, invoiceSnapshot] = await Promise.all([
+      db().doc(`bookings/${bookingId}`).get(), db().doc(`tripInvoices/${bookingId}`).get(),
+    ]);
+    if (!bookingSnapshot.exists || !invoiceSnapshot.exists || invoiceSnapshot.get('pdfStatus') !== 'ready') continue;
+    const invoice = invoiceSnapshot.get(side) as Data | undefined;
+    const storagePath = text(invoice?.storagePath);
+    if (!storagePath.startsWith(`trip-invoices/${bookingId}/${side}-`)) continue;
+    try {
+      const [pdf] = await bucket().file(storagePath).download();
+      await sendTripInvoiceWhatsApp({
+        bookingId, side, booking: bookingSnapshot.data() ?? {}, invoice: invoice ?? {}, pdf,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.match(/^whatsapp_[a-z0-9_]+/)?.[0] ?? 'whatsapp_invoice_archive_unavailable' : 'whatsapp_invoice_archive_unavailable';
+      const retryAfterMs = Date.now() + 30 * 60 * 1000;
+      await Promise.all([
+        row.ref.set({ status: 'failed', error: reason, retryAfterMs, updatedAtMs: serverTimestamp() }, { merge: true }),
+        db().doc(`tripInvoices/${bookingId}`).set({ [side]: { whatsappStatus: 'failed', whatsappError: reason } }, { merge: true }),
+      ]);
+    }
+  }
+}
+
 /** Reserves invoice numbers, stores both private PDFs and sends one completion email per trip participant. */
 export async function sendTripCompletionInvoices(bookingId: string, booking: Data): Promise<void> {
   if (booking.status !== 'completed' || !booking.finalFare || typeof booking.finalFare !== 'object') return;
@@ -672,7 +830,9 @@ export async function sendTripCompletionInvoices(bookingId: string, booking: Dat
   await invoiceRef.set({
     pdfStatus: 'ready', updatedAtMs: serverTimestamp(),
   }, { merge: true });
-  const [customerStatus, driverStatus] = await Promise.all([
+  const [, , customerStatus, driverStatus] = await Promise.all([
+    sendTripInvoiceWhatsApp({ bookingId, side: 'customer', booking, invoice: { invoiceNumber: customerInvoiceNumber, storagePath: customerPath }, pdf: customerPdf }),
+    sendTripInvoiceWhatsApp({ bookingId, side: 'driver', booking, invoice: { invoiceNumber: driverInvoiceNumber, storagePath: driverPath }, pdf: driverPdf }),
     sendInvoiceEmail({ bookingId, side: 'customer', uid: customerUid, recipientEmail: savedCustomerEmail, recipientName: savedCustomerName, invoiceNumber: customerInvoiceNumber, reference: savedReference, totalPaise: fareTotalPaise, pdf: customerPdf, issuer: invoiceIssuer }),
     sendInvoiceEmail({ bookingId, side: 'driver', uid: driverUid, recipientEmail: savedDriverEmail, recipientName: savedDriverName, invoiceNumber: driverInvoiceNumber, reference: savedReference, totalPaise: driverRemittancePaise, pdf: driverPdf, issuer: invoiceIssuer }),
   ]);

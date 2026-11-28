@@ -93,7 +93,7 @@ export default function DriverLayout() {
         />
         <Tabs.Screen
           name="support"
-          options={{ title: 'Help', tabBarIcon: ({ color, size }) => <TabIcon name="help-circle-outline" color={color} size={size} /> }}
+          options={{ title: 'Support', tabBarIcon: ({ color, size }) => <TabIcon name="chatbubble-ellipses-outline" color={color} size={size} /> }}
         />
         <Tabs.Screen
           name="account"

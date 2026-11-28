@@ -217,6 +217,8 @@ export type DriverProfileView = {
   rejectionReason: string | null;
   verifiedAtMs: number | null;
   languages: string[];
+  whatsappUpdatesOptIn: boolean;
+  whatsappMarketingOptIn: boolean;
   zoneId: string | null;
   dutyTermsVersion: string | null;
   vehicleMake: string | null;
@@ -268,6 +270,8 @@ function profileView(data: Record<string, unknown>): DriverProfileView {
     languages: Array.isArray(data.languages)
       ? data.languages.filter((item): item is string => typeof item === 'string')
       : [],
+    whatsappUpdatesOptIn: data.whatsappUpdatesOptIn === true,
+    whatsappMarketingOptIn: data.whatsappMarketingOptIn === true,
     zoneId: text(data.zoneId),
     dutyTermsVersion: text(data.dutyTermsVersion),
     vehicleMake: text(data.vehicleMake),
@@ -319,6 +323,8 @@ export type DriverProfileEdit = {
   vehicleModel: string;
   vehiclePlate: string;
   languages: string[];
+  whatsappUpdatesOptIn: boolean;
+  whatsappMarketingOptIn: boolean;
 };
 
 /**
@@ -356,6 +362,8 @@ export function useUpdateDriverProfile() {
         vehicleModel: input.vehicleModel.trim() || null,
         vehiclePlate: plate || null,
         languages: input.languages,
+        whatsappUpdatesOptIn: input.whatsappUpdatesOptIn,
+        whatsappMarketingOptIn: input.whatsappMarketingOptIn,
       });
     },
   });

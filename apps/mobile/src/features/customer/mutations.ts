@@ -84,6 +84,7 @@ export function useCreateBooking() {
       redeemWalletPaise?: number;
       redeemMilesPoints?: number;
       customerTaxDetails?: { businessName: string; gstin: string };
+      whatsappUpdatesOptIn?: boolean;
     }) => {
       const payload: CreateBookingInput = {
         ...input,
@@ -309,6 +310,7 @@ export function useUpdateProfile() {
       emergencyContactName?: string;
       emergencyContactPhone?: string;
       marketingOptIn?: boolean;
+      whatsappMarketingOptIn?: boolean;
     }) => {
       if (!user) throw new Error('Sign in first.');
       const fullName = patch.fullName?.trim();
@@ -335,6 +337,7 @@ export function useUpdateProfile() {
       // A dotted path so the write only ever touches privacy.marketingOptIn;
       // preciseLocationWhileIdle stays false, which the data model fixes.
       if (patch.marketingOptIn !== undefined) writes['privacy.marketingOptIn'] = patch.marketingOptIn;
+      if (patch.whatsappMarketingOptIn !== undefined) writes['privacy.whatsappMarketingOptIn'] = patch.whatsappMarketingOptIn;
       if (Object.keys(writes).length === 0) return;
 
       await updateDoc(doc(firebase().firestore, COLLECTIONS.customerProfiles, user.uid), writes);
@@ -348,13 +351,20 @@ export function useMarkNotificationRead(surface: 'customer' | 'driver' | 'admin'
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async (input: string | string[]) => {
       if (!user) throw new Error('Sign in first.');
       // readAtMs is the only key the notifications rule lets a client change.
-      await updateDoc(
-        doc(firebase().firestore, COLLECTIONS.users, user.uid, SUBCOLLECTIONS.notifications, id),
-        { readAtMs: serverTimestamp() },
-      );
+      const ids = [...new Set(Array.isArray(input) ? input : [input])].filter(Boolean);
+      if (ids.length) {
+        const batch = writeBatch(firebase().firestore);
+        for (const id of ids) {
+          batch.update(
+            doc(firebase().firestore, COLLECTIONS.users, user.uid, SUBCOLLECTIONS.notifications, id),
+            { readAtMs: serverTimestamp() },
+          );
+        }
+        await batch.commit();
+      }
       await queryClient.invalidateQueries({ queryKey: ['notifications', user.uid, surface] });
     },
   });
@@ -421,11 +431,37 @@ export function useCreateTicket(role: 'customer' | 'driver') {
   });
 }
 
-/**
- * Appends to an open ticket. The rule allows exactly `body`, `subject` and
- * `lastCustomerReplyAtMs` to change, and only while the ticket is not closed —
- * status, priority and assignment belong to staff.
- */
+export type SupportChatTurn = { role: 'user' | 'assistant'; content: string };
+export type AskSupportResult = { reply: string; ticketId: string | null; needsHuman: boolean };
+
+/** Calls the authenticated DrivX support assistant; human handoffs open a normal Admin ticket. */
+export function useAskSupport(role: 'customer' | 'driver') {
+  const { user } = useSession();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { message: string; language: 'en' | 'hi'; history: SupportChatTurn[] }) => {
+      if (!user) throw new Error('Sign in first.');
+      return callFunction<{
+        role: 'customer' | 'driver';
+        message: string;
+        language: 'en' | 'hi';
+        requestId: string;
+        history: SupportChatTurn[];
+      }, AskSupportResult>(firebase(), 'askAppSupport', {
+        ...input,
+        role,
+        requestId: newIdempotencyKey(),
+        history: input.history.slice(-8),
+      });
+    },
+    onSuccess: async (result) => {
+      if (!result.ticketId || !user) return;
+      await queryClient.invalidateQueries({ queryKey: ['supportTickets', user.uid, role] });
+    },
+  });
+}
+
+/** Sends an app reply through the authenticated gateway, which checks ticket ownership and status. */
 export function useReplyTicket(role: 'customer' | 'driver') {
   const { user } = useSession();
   const queryClient = useQueryClient();
@@ -434,22 +470,12 @@ export function useReplyTicket(role: 'customer' | 'driver') {
     mutationFn: async (input: { id: string; body: string }) => {
       if (!user) throw new Error('Sign in first.');
       if (input.body.trim().length < 2) throw new Error('Add a little more detail.');
-      const ticket = doc(firebase().firestore, COLLECTIONS.supportTickets, input.id);
-      const message = doc(collection(ticket, SUBCOLLECTIONS.supportMessages), `msg-${newIdempotencyKey().slice(0, 12)}`);
-      const batch = writeBatch(firebase().firestore);
-      batch.set(message, {
-        id: message.id,
-        ticketId: input.id,
-        authorUid: user.uid,
-        authorRole: role,
+      await callFunction(firebase(), 'replySupportTicket', {
+        id: input.id,
+        role,
         body: input.body.trim(),
-        createdAtMs: serverTimestamp(),
+        requestId: newIdempotencyKey(),
       });
-      batch.update(ticket, {
-        lastCustomerReplyAtMs: serverTimestamp(),
-        updatedAtMs: serverTimestamp(),
-      });
-      await batch.commit();
       await queryClient.invalidateQueries({ queryKey: ['supportTickets', user.uid, role] });
       await queryClient.invalidateQueries({ queryKey: ['supportTicketMessages', user.uid, role, input.id] });
     },

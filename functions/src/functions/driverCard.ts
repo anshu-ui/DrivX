@@ -96,6 +96,7 @@ async function publish(bookingId: string, booking: Record<string, unknown> | und
       `Booking ${reference}. ${card.fullName}` +
       `${card.driverId ? ` (${card.driverId})` : ''} — ${card.phoneE164 || 'no number on file'}. ${car}. ` +
       'Their rating and photo are on the trip screen, and the start code is yours to read out at the car.',
+    pushBody: `Your driver was assigned to booking ${reference}. Open DrivX for contact and vehicle details.`,
     route: `/trips/${bookingId}`,
     bookingId,
   });

@@ -10,7 +10,7 @@ export { bookingOptions, cancelBooking, createBooking, dispatchNewBooking, previ
 export { notifyBookingCreated, notifyBookingStateChanged, notifyDriverDueCreated, notifyDriverDueSettled, notifyDriverVerification } from './functions/activityNotifications';
 export { deliverNotificationPush } from './functions/pushNotifications';
 export { getDriverEarningsSummary } from './functions/driverEarnings';
-export { notifySupportTicketCreated, notifySupportTicketMessage, notifySupportTicketStatusChanged } from './functions/supportTickets';
+export { closeIdleWhatsAppSupportTickets, notifySupportTicketCreated, notifySupportTicketMessage, notifySupportTicketStatusChanged } from './functions/supportTickets';
 export { adminAnnouncementCreated } from './functions/adminAnnouncements';
 export { setDriverVerification } from './functions/driverVerification';
 export { adminManageBooking, adminSetDriverAccountStatus, resetDriverOnboarding } from './functions/adminOperations';
@@ -25,12 +25,19 @@ export { acceptDutyTerms } from './functions/duty';
 export { driverGateway } from './functions/driverGateway';
 export { beginDriverOnboarding, provisionNewAccount, provisionSelf, submitDriverApplication } from './functions/identity';
 export { createPaymentOrder, paymentWebhook } from './functions/payments';
+export { whatsappWebhook } from './functions/whatsappWebhook';
+export { processWhatsAppMessage } from './functions/whatsappProcessor';
+export {
+  notifyWhatsAppBookingAssignmentCreated,
+  notifyWhatsAppBookingAssignmentUpdated,
+  retryWhatsAppBookingAssignments,
+} from './functions/whatsappBookingAssignment';
 export { resolvePlace, reverseGeocode, searchPlaces } from './functions/places';
 export { rateTrip } from './functions/ratings';
 export { remindDriverBeforePickup, sweepExpiredDriverOffers, sweepStaleDispatchPins, sweepStaleLocationData } from './functions/scheduled';
 export { setRole } from './functions/roles';
 export { chargeCommissionOnCompletion, chargeCommissionOnImportedTrip } from './functions/tripCommission';
-export { sendTripInvoicesOnCompletion, sendTripInvoicesOnImportedTrip } from './functions/tripInvoices';
+export { sendTripInvoicesOnCompletion, sendTripInvoicesOnImportedTrip, retryWhatsAppTripInvoiceDeliveriesOnSchedule } from './functions/tripInvoices';
 export { claimDriverReferralCode, claimReferralCode, getRewards, manageRewardsAdmin, requestDriverRewardPayout, settleRewardsOnTripCompletion } from './functions/rewards';
 export {
   confirmArrival,

@@ -1,4 +1,4 @@
-import { defineSecret } from 'firebase-functions/params';
+import { defineSecret, defineString } from 'firebase-functions/params';
 
 /**
  * Deployment knobs. Everything here has a working default so the emulator runs
@@ -13,6 +13,22 @@ export const CASHFREE_SECRET_KEY = defineSecret('CASHFREE_SECRET_KEY');
 /** Resend credentials are bound only to customer support and completed-trip invoice mail triggers. */
 export const RESEND_API_KEY = defineSecret('RESEND_API_KEY');
 export const RESEND_FROM_EMAIL = defineSecret('RESEND_FROM_EMAIL');
+/** WhatsApp Cloud API webhook verification and signature secrets. */
+export const WHATSAPP_WEBHOOK_VERIFY_TOKEN = defineSecret('WHATSAPP_WEBHOOK_VERIFY_TOKEN');
+export const WHATSAPP_APP_SECRET = defineSecret('WHATSAPP_APP_SECRET');
+export const WHATSAPP_ACCESS_TOKEN = defineSecret('WHATSAPP_ACCESS_TOKEN');
+export const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+/** Meta business sender and approved template used for out-of-window booking PDFs. */
+export const WHATSAPP_PHONE_NUMBER_ID = defineString('WHATSAPP_PHONE_NUMBER_ID', { default: '1520256037829503' });
+export const WHATSAPP_BOOKING_TEMPLATE_NAME = defineString('WHATSAPP_BOOKING_TEMPLATE_NAME', { default: '' });
+export const WHATSAPP_DRIVER_ASSIGNMENT_TEMPLATE_NAME = defineString('WHATSAPP_DRIVER_ASSIGNMENT_TEMPLATE_NAME', { default: '' });
+/** Optional Meta-approved document-header templates for out-of-window trip invoices. */
+export const WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME = defineString('WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME', { default: 'DISABLED' });
+export const WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME = defineString('WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME', { default: 'DISABLED' });
+/** Optional two-variable Utility template used for out-of-window lifecycle updates. */
+export const WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME = defineString('WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME', { default: 'DISABLED' });
+/** Optional Meta-approved marketing template with two body variables: title and message. */
+export const WHATSAPP_MARKETING_TEMPLATE_NAME = defineString('WHATSAPP_MARKETING_TEMPLATE_NAME', { default: 'NOT_CONFIGURED' });
 
 export const REGION = raw.DRIVX_FUNCTION_REGION ?? 'asia-south1';
 export const PUBLIC_ORIGIN = raw.DRIVX_PUBLIC_ORIGIN ?? 'https://drivx.in';

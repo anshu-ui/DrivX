@@ -1,11 +1,12 @@
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
-import { REGION, RESEND_API_KEY, RESEND_FROM_EMAIL } from '../lib/config';
-import { sendTripCompletionInvoices } from '../lib/tripInvoices';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { REGION, RESEND_API_KEY, RESEND_FROM_EMAIL, WHATSAPP_ACCESS_TOKEN } from '../lib/config';
+import { retryWhatsAppTripInvoiceDeliveries, sendTripCompletionInvoices } from '../lib/tripInvoices';
 
 const options = {
   region: REGION,
   document: 'bookings/{bookingId}',
-  secrets: [RESEND_API_KEY, RESEND_FROM_EMAIL],
+  secrets: [RESEND_API_KEY, RESEND_FROM_EMAIL, WHATSAPP_ACCESS_TOKEN],
   retry: true,
 };
 
@@ -25,3 +26,9 @@ export const sendTripInvoicesOnImportedTrip = onDocumentCreated(options, async (
   if (booking?.status !== 'completed' || !bookingId) return;
   await sendTripCompletionInvoices(bookingId, booking as Record<string, unknown>);
 });
+
+/** Keeps consented WhatsApp invoice PDFs moving after templates or service windows become available. */
+export const retryWhatsAppTripInvoiceDeliveriesOnSchedule = onSchedule(
+  { region: REGION, schedule: 'every 15 minutes', secrets: [WHATSAPP_ACCESS_TOKEN], cpu: 'gcf_gen1', memory: '256MiB', maxInstances: 1, timeoutSeconds: 120 },
+  retryWhatsAppTripInvoiceDeliveries,
+);
