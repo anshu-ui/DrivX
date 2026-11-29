@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   Button,
@@ -32,6 +32,7 @@ import {
 } from '@drivx/ui';
 import {
   isQuoteExpired,
+  SERVICE_TYPE_IDS,
   type FareBreakdown,
   type CarType,
   type MoneyPaise,
@@ -45,6 +46,7 @@ import { MobileWelcomeHero } from '../../components/MobileWelcomeHero';
 import { useSession } from '../../features/auth/AuthProvider';
 import {
   useCustomerProfile,
+  useBookingDetail,
   useSavedPlaces,
 } from '../../features/customer/queries';
 import { PlaceSearchPanel } from '../../features/customer/PlaceSearchPanel';
@@ -154,10 +156,16 @@ export default function CustomerHome() {
   const [entrance] = useState(() => new Animated.Value(0));
   const { width } = useWindowDimensions();
   const wide = width >= 1080;
+  const params = useLocalSearchParams<{ rebookBookingId?: string | string[]; preferredDriverBookingId?: string | string[] }>();
+  const rebookBookingId = Array.isArray(params.rebookBookingId) ? params.rebookBookingId[0] : params.rebookBookingId;
+  const requestedDriverBookingId = Array.isArray(params.preferredDriverBookingId)
+    ? params.preferredDriverBookingId[0]
+    : params.preferredDriverBookingId;
   const { user } = useSession();
   const userId = user?.uid ?? null;
   const profile = useCustomerProfile();
   const savedPlaces = useSavedPlaces();
+  const rebookQuery = useBookingDetail(rebookBookingId);
   const options = useBookingOptions();
   const catalogue = useEnabledServiceCatalogue();
   const booking = useCreateBooking();
@@ -185,6 +193,8 @@ export default function CustomerHome() {
   const [gstin, setGstin] = useState('');
   const [gstDetailsError, setGstDetailsError] = useState<string | null>(null);
   const [whatsappUpdatesOptIn, setWhatsappUpdatesOptIn] = useState(false);
+  const [rebookAppliedId, setRebookAppliedId] = useState<string | null>(null);
+  const [preferredDriverBookingId, setPreferredDriverBookingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userId) return;
@@ -237,6 +247,52 @@ export default function CustomerHome() {
   // One key per booking *attempt*, kept across retries so a request that times
   // out and is sent again cannot become two bookings.
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
+
+  // This one-time form hydration is the intended response to an async Firestore
+  // result; the form remains editable after it has been copied into local state.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    const previous = rebookQuery.data?.booking;
+    if (!rebookBookingId || !previous || rebookAppliedId === rebookBookingId) return;
+    setRebookAppliedId(rebookBookingId);
+    if (previous.status !== 'completed') {
+      setPreferredDriverBookingId(null);
+      return;
+    }
+
+    if (previous.pickup) {
+      setPickupPicked({ place: previous.pickup, name: previous.pickup.label, key: `rebook-${previous.id}-pickup` });
+      setPickupId(null);
+    }
+    if (previous.destination) {
+      setDestinationPicked({ place: previous.destination, name: previous.destination.label, key: `rebook-${previous.id}-dropoff` });
+      setDestinationId(null);
+    }
+    if (previous.serviceTypeId && SERVICE_TYPE_IDS.includes(previous.serviceTypeId)) {
+      setServiceTypeId(previous.serviceTypeId);
+    }
+    if (previous.tripDirection) setDirection(previous.tripDirection);
+    if (previous.packageTierId) setTierId(previous.packageTierId);
+    if (previous.customerPreferences?.carType) setCarType(previous.customerPreferences.carType);
+    if (previous.customerPreferences?.transmission) setTransmission(previous.customerPreferences.transmission);
+    setVehicleDescription(previous.customerPreferences?.vehicleDescription ?? '');
+    setSlot(initialSchedule.slot);
+    setScheduledForMs(initialSchedule.scheduledForMs);
+    setScheduleNotice(null);
+    setCouponCode('');
+    setCouponPreview(null);
+    setUseWallet(false);
+    setUseMiles(false);
+    setGstBusinessName('');
+    setGstin('');
+    setGstDetailsError(null);
+    setWhatsappUpdatesOptIn(false);
+    setIdempotencyKey(newIdempotencyKey());
+    setPreferredDriverBookingId(
+      requestedDriverBookingId === previous.id && previous.assignedDriverUid ? previous.id : null,
+    );
+  }, [initialSchedule, rebookBookingId, rebookAppliedId, rebookQuery.data, requestedDriverBookingId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const nowMs = useNowMs(5_000);
   const places = savedPlaces.data ?? [];
@@ -435,6 +491,71 @@ export default function CustomerHome() {
           fallback="there"
           role="customer"
         />
+
+        {rebookBookingId ? (
+          rebookQuery.isPending ? (
+            <Card tone="inset" style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+              <Ionicons name="sparkles-outline" size={20} color={theme.colors.primary} />
+              <Text variant="caption" tone="muted" style={{ flex: 1 }}>Getting your previous trip ready…</Text>
+            </Card>
+          ) : rebookQuery.isError ? (
+            <Card tone="inset" style={{ gap: theme.spacing.xs, borderColor: theme.colors.danger }}>
+              <Text variant="label" tone="danger">Could not load that trip</Text>
+              <Text variant="caption" tone="muted">Go back to Trips and choose a completed booking again.</Text>
+            </Card>
+          ) : rebookQuery.data?.booking?.status === 'completed' ? (
+            <Card tone="raised" style={{ gap: theme.spacing.sm, borderColor: theme.colors.borderFocus }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+                <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
+                  <Ionicons name="repeat-outline" size={20} color={theme.colors.primary} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text variant="label" tone="brand">Previous trip loaded</Text>
+                  <Text variant="caption" tone="muted" numberOfLines={2}>
+                    {rebookQuery.data.booking.pickup?.label ?? 'Pickup'} → {rebookQuery.data.booking.destination?.label ?? 'Drop-off'}
+                  </Text>
+                </View>
+              </View>
+              {rebookQuery.data.booking.assignedDriverUid ? (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: preferredDriverBookingId === rebookQuery.data.booking.id }}
+                  accessibilityLabel="Request the same driver first"
+                  onPress={() => setPreferredDriverBookingId((current) => current === rebookQuery.data!.booking!.id ? null : rebookQuery.data!.booking!.id)}
+                  style={({ pressed }) => ({
+                    minHeight: 52,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: theme.spacing.sm,
+                    padding: theme.spacing.sm,
+                    borderRadius: theme.radius.md,
+                    borderWidth: 1,
+                    borderColor: preferredDriverBookingId === rebookQuery.data!.booking!.id ? theme.colors.primary : theme.colors.border,
+                    backgroundColor: preferredDriverBookingId === rebookQuery.data!.booking!.id ? theme.colors.primarySoft : theme.colors.surface,
+                    opacity: pressed ? 0.78 : 1,
+                  })}
+                >
+                  <Ionicons
+                    name={preferredDriverBookingId === rebookQuery.data.booking.id ? 'checkmark-circle' : 'person-circle-outline'}
+                    size={22}
+                    color={theme.colors.primary}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text variant="label" tone="brand">Request {rebookQuery.data.booking.driver?.fullName ?? 'the same driver'} first</Text>
+                    <Text variant="caption" tone="muted">We’ll search for another eligible driver if they’re unavailable.</Text>
+                  </View>
+                </Pressable>
+              ) : (
+                <Text variant="caption" tone="muted">This trip had no assigned driver. We’ll find an available driver for the repeat booking.</Text>
+              )}
+            </Card>
+          ) : (
+            <Card tone="inset" style={{ gap: theme.spacing.xs }}>
+              <Text variant="label" tone="warning">This trip can’t be repeated yet</Text>
+              <Text variant="caption" tone="muted">Choose a completed trip from your Trips list.</Text>
+            </Card>
+          )
+        ) : null}
 
         <View style={{ gap: theme.spacing.xs }}>
           <Text variant="overline" tone="primary">YOUR DRIVX JOURNEY</Text>
@@ -952,8 +1073,8 @@ export default function CustomerHome() {
                         {whatsappUpdatesOptIn ? <Ionicons name="checkmark" size={16} color={theme.colors.textOnBrand} /> : null}
                       </View>
                       <View style={{ flex: 1, gap: 2 }}>
-                        <Text variant="label">Send booking and driver updates on WhatsApp</Text>
-                        <Text variant="caption" tone="muted">We’ll use the verified number on your DrivX account. You can opt out any time.</Text>
+                        <Text variant="label">Booking updates and trip PDFs on WhatsApp</Text>
+                        <Text variant="caption" tone="muted">Optional for this booking: driver/pickup updates and booking or invoice PDFs go to your DrivX number. Promotions are separate.</Text>
                       </View>
                     </Pressable>
                     {startTooSoon ? (
@@ -1009,6 +1130,7 @@ export default function CustomerHome() {
                             redeemWalletPaise: useWallet ? (rewardCheckout?.walletPaise ?? 0) : 0,
                             redeemMilesPoints: useMiles ? (rewardCheckout?.milesPoints ?? 0) : 0,
                             whatsappUpdatesOptIn,
+                            ...(preferredDriverBookingId ? { preferredDriverBookingId } : {}),
                             ...(hasTaxDetails ? { customerTaxDetails: { businessName: cleanBusinessName, gstin: cleanGstin } } : {}),
                             idempotencyKey,
                           },

@@ -15,6 +15,7 @@ import {
 import type { FareBreakdown } from '@drivx/domain';
 import {
   useDriverTrip,
+  useConfirmArrival,
   useEndTrip,
   useStartTrip,
   useStartTripApproach,
@@ -25,6 +26,8 @@ import { BrandMark } from '../../components/BrandMark';
 import { TripMapPanel } from '../../features/customer/TripMapPanel';
 import { TripTrackingShare } from '../../features/customer/TripTrackingShare';
 import { useLiveCustomerFix, useLiveDriverFix } from '../../features/customer/liveLocation';
+import { usePublishDriverLocation } from '../../features/driver/dispatch';
+import { PickupWaitCard } from '../../features/trip/PickupWaitCard';
 
 /**
  * The trip the driver is carrying, in the order it actually happens: take the
@@ -39,6 +42,7 @@ import { useLiveCustomerFix, useLiveDriverFix } from '../../features/customer/li
 export default function DriverTrip() {
   const theme = useTheme();
   const trip = useDriverTrip();
+  usePublishDriverLocation(false, trip.data?.id ?? null);
   const driverFix = useLiveDriverFix(trip.data?.id, Boolean(trip.data));
   const customerFix = useLiveCustomerFix(trip.data?.id, Boolean(trip.data?.startOdometerKm !== null && trip.data?.startOdometerKm !== undefined));
 
@@ -169,10 +173,10 @@ export default function DriverTrip() {
           destination={view.destination}
           driverFix={driverFix}
           customerFix={customerFix}
-          routeMode={['assigned', 'driver_en_route'].includes(view.status) ? 'pickup' : 'trip'}
-          routePolyline={driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route'].includes(view.status) ? 'pickup' : 'destination')
+          routeMode={['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? 'pickup' : 'trip'}
+          routePolyline={driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? 'pickup' : 'destination')
             ? driverFix.routePolyline
-            : view.status === 'driver_en_route' ? view.pickupRoutePolyline : view.status === 'assigned' ? null : view.routePolyline}
+            : ['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? view.pickupRoutePolyline : view.routePolyline}
           driverTitle="Your live location"
           title="Pickup and drop-off"
         />
@@ -185,6 +189,14 @@ export default function DriverTrip() {
         </Card> : null}
 
         {started ? <TripTrackingShare bookingId={view.id} /> : null}
+
+        {!started ? <PickupWaitCard
+          arrivalConfirmedAtMs={view.arrivalConfirmedAtMs}
+          waitingStartedAtMs={view.waitingStartedAtMs}
+          freeMinutes={view.pickupWaitFreeMinutes}
+          ratePaise={view.pickupWaitRatePaise}
+          active={view.status === 'driver_arrived'}
+        /> : null}
 
         {!started ? <StartForm trip={view} /> : null}
 
@@ -206,6 +218,7 @@ function StartForm({ trip }: { trip: DriverTripView }) {
   const theme = useTheme();
   const start = useStartTrip();
   const approach = useStartTripApproach();
+  const arrival = useConfirmArrival();
   const [code, setCode] = useState('');
   const [km, setKm] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -233,7 +246,7 @@ function StartForm({ trip }: { trip: DriverTripView }) {
       {trip.status === 'assigned' || trip.status === 'driver_en_route' ? (
         <>
           <Text variant="subheading" tone="brand">On the way to pickup</Text>
-          <Text variant="caption" tone="muted">Tell the customer when you begin travelling. They will get an in-app update and push notification if enabled. Enter the start OTP only when you have reached the pickup and are ready to begin the metered trip.</Text>
+          <Text variant="caption" tone="muted">Let the customer know when you start toward pickup. At the pickup point, tap “I’m here”; the server records your arrival and starts their wait timer. The trip itself starts only after their OTP.</Text>
           {trip.status === 'driver_en_route' && trip.pickupEtaMinutes !== null ? (
             <Text variant="bodyStrong" tone="brand">
               Pickup ETA · {trip.pickupDistanceMeters !== null ? `${(trip.pickupDistanceMeters / 1000).toFixed(1)} km · ` : ''}{trip.pickupEtaMinutes} min
@@ -263,34 +276,43 @@ function StartForm({ trip }: { trip: DriverTripView }) {
               else setNotice('Customer notified: you’re on the way to pickup.');
             })}
           />
+          <Button
+            label="I’m here at pickup"
+            loading={arrival.isPending}
+            appearance="primary"
+            fullWidth
+            onPress={() => void arrival.mutateAsync(trip.id).then((outcome) => {
+              if (!outcome.ok) setNotice(outcome.message);
+              else setNotice('Arrival confirmed. The customer has been notified and their wait timer is live.');
+            })}
+          />
         </>
       ) : null}
-      <Text variant="subheading" tone="brand">
-        Start the trip
-      </Text>
-      <Text variant="caption" tone="muted">
-        Ask the customer for the start code in their app. It does not expire, and once it is used it
-        cannot open the trip again.
-      </Text>
-      <Field
-        label="Customer's start code"
-        value={code}
-        onChangeText={(next) => setCode(next.replace(/\D/g, '').slice(0, 6))}
-        keyboardType="number-pad"
-        autoComplete="off"
-        inputMode="numeric"
-        maxLength={6}
-      />
-      <Field
-        label="Odometer at pickup (km)"
-        value={km}
-        onChangeText={(next) => setKm(next.replace(/[^\d]/g, '').slice(0, 7))}
-        keyboardType="number-pad"
-        inputMode="numeric"
-        helper="Read it off the car now. The whole trip is metered from this number."
-      />
+      {trip.status === 'driver_arrived' ? <>
+        <Text variant="subheading" tone="brand">Start the trip</Text>
+        <Text variant="caption" tone="muted">
+          Ask the customer for the start code after you are together at pickup. The waiting amount is added to the fare when the code is used.
+        </Text>
+        <Field
+          label="Customer's start code"
+          value={code}
+          onChangeText={(next) => setCode(next.replace(/\D/g, '').slice(0, 6))}
+          keyboardType="number-pad"
+          autoComplete="off"
+          inputMode="numeric"
+          maxLength={6}
+        />
+        <Field
+          label="Odometer at pickup (km)"
+          value={km}
+          onChangeText={(next) => setKm(next.replace(/[^\d]/g, '').slice(0, 7))}
+          keyboardType="number-pad"
+          inputMode="numeric"
+          helper="Read it off the car now. The whole trip is metered from this number."
+        />
+      </> : <Text variant="caption" tone="muted">Trip start code unlocks after you confirm arrival at pickup.</Text>}
       {notice ? (
-        <Text variant="caption" tone={start.isPending || approach.isPending ? 'muted' : notice.startsWith('Customer notified') ? 'success' : 'danger'}>
+        <Text variant="caption" tone={start.isPending || approach.isPending || arrival.isPending ? 'muted' : notice.includes('notified') || notice.startsWith('Arrival confirmed') ? 'success' : 'danger'}>
           {notice}
         </Text>
       ) : null}
@@ -298,6 +320,7 @@ function StartForm({ trip }: { trip: DriverTripView }) {
         label="Start the trip"
         onPress={submit}
         loading={start.isPending}
+        disabled={trip.status !== 'driver_arrived'}
         appearance="primary"
         fullWidth
       />

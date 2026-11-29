@@ -433,6 +433,27 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
   if (!emailSchema.safeParse(customerProfile.data()?.email).success) {
     throw failedPrecondition('Add a valid email address to your customer profile before booking a trip.');
   }
+  let preferredDriver: { uid: string; name: string | null; sourceBookingId: string } | null = null;
+  if (input.preferredDriverBookingId) {
+    const previousBooking = await db().doc(`${COLLECTIONS.bookings}/${input.preferredDriverBookingId}`).get();
+    const previousData = previousBooking.data() ?? {};
+    const driverUid = typeof previousData.assignedDriverUid === 'string' ? previousData.assignedDriverUid : '';
+    if (!previousBooking.exists || previousData.customerUid !== caller.uid || previousData.status !== 'completed' || !driverUid) {
+      throw failedPrecondition('Request a preferred driver from one of your completed trips that has an assigned driver.');
+    }
+    const driverCard = previousData.driver && typeof previousData.driver === 'object'
+      ? previousData.driver as Record<string, unknown>
+      : null;
+    const driverProfile = await db().doc(`${COLLECTIONS.driverProfiles}/${driverUid}`).get();
+    const profileName = driverProfile.data()?.fullName;
+    preferredDriver = {
+      uid: driverUid,
+      name: typeof driverCard?.fullName === 'string'
+        ? driverCard.fullName
+        : typeof profileName === 'string' ? profileName : null,
+      sourceBookingId: previousBooking.id,
+    };
+  }
   await assertPickupServiceable(input.pickup.city);
 
   const nowMs = Date.now();
@@ -558,6 +579,11 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
         customerTaxDetails: input.customerTaxDetails ?? null,
         whatsappUpdatesOptIn: input.whatsappUpdatesOptIn === true,
         assignedDriverUid: null,
+        // Rebook requests go to this driver's eligible account first. Dispatch
+        // falls back to the usual pool if they are unavailable or do not accept.
+        preferredDriverUid: preferredDriver?.uid ?? null,
+        preferredDriverName: preferredDriver?.name ?? null,
+        preferredDriverSourceBookingId: preferredDriver?.sourceBookingId ?? null,
         // The customer's copy of the driver lands beside the uid, written by the
         // server when a driver is assigned. Nothing before that has a face to show.
         driver: null,
@@ -591,6 +617,8 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
         updatedAtMs: serverTimestamp(),
         driverEnRouteEta: null,
         arrivalConfirmedAtMs: null,
+        waitingStartedAtMs: null,
+        pickupWaitingMinutes: null,
         arrivalConfirmedManually: false,
         tripStartedAtMs: null,
         // The car's own dials. Empty here means "not read yet", never zero —
@@ -646,6 +674,7 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
         payload: {
           serviceTypeId,
           packageTierId: breakdown.packageTierId,
+          ...(preferredDriver ? { preferredDriverSourceBookingId: preferredDriver.sourceBookingId } : {}),
           distanceMeters: route.distanceMeters,
           distanceSource: route.source,
           estimateTotalPaise: breakdown.totalPaise,

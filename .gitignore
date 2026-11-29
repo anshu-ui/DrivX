@@ -32,6 +32,7 @@ apps/admin/.env
 apps/admin/.env.local
 functions/.env
 functions/.env.*
+!functions/.env.example
 
 # Never commit credentials, whatever the file extension.
 *service-account*.json

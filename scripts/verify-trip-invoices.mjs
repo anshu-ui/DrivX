@@ -1,12 +1,12 @@
 /**
  * Exercises completed-trip invoice creation, email idempotency, and admin ZIP export
- * against the local Firebase emulators. Resend is mocked; no real email is sent.
+ * against the local Firebase emulators. Meta and Resend are mocked; no real messages are sent.
  *
  *   npm run emulators
  *   npm run verify:trip-invoices
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const projectId = 'demo-drivx-invoice-test';
 const host = process.env.FIREBASE_EMULATOR_HOST ?? '127.0.0.1';
@@ -18,20 +18,49 @@ process.env.FIRESTORE_EMULATOR_HOST = `${host}:${firestorePort}`;
 process.env.FIREBASE_STORAGE_EMULATOR_HOST = `${host}:${storagePort}`;
 process.env.RESEND_API_KEY = 'local-invoice-test-key';
 process.env.RESEND_FROM_EMAIL = 'invoices@example.test';
+process.env.WHATSAPP_ACCESS_TOKEN = 'local-whatsapp-test-token';
+process.env.WHATSAPP_PHONE_NUMBER_ID = '19999999999';
+process.env.WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME = 'drivx_customer_trip_invoice_test';
+process.env.WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME = 'drivx_driver_trip_statement_test';
+process.env.WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME = 'DISABLED';
 
 const resendRequests = [];
+const whatsappRequests = [];
+const uploadedWhatsAppPdfs = new Map();
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = String(input);
-  if (!url.startsWith('https://api.resend.com/emails')) return nativeFetch(input, init);
-  const payload = JSON.parse(String(init?.body ?? '{}'));
-  resendRequests.push(payload);
-  assert.equal(payload.attachments?.length, 1, 'invoice email must include exactly one PDF');
-  assert.equal(payload.attachments[0].content_type, 'application/pdf');
-  return new Response(JSON.stringify({ id: `local-email-${resendRequests.length}` }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  if (url.startsWith('https://api.resend.com/emails')) {
+    const payload = JSON.parse(String(init?.body ?? '{}'));
+    resendRequests.push(payload);
+    assert.equal(payload.attachments?.length, 1, 'invoice email must include exactly one PDF');
+    assert.equal(payload.attachments[0].content_type, 'application/pdf');
+    return new Response(JSON.stringify({ id: `local-email-${resendRequests.length}` }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  if (url.startsWith('https://graph.facebook.com/v27.0/19999999999/media')) {
+    const form = init?.body;
+    assert.ok(form instanceof FormData, 'WhatsApp PDF upload uses multipart form data');
+    const file = form.get('file');
+    assert.ok(file instanceof Blob, 'WhatsApp PDF upload contains the generated PDF');
+    const mediaId = `local-media-${uploadedWhatsAppPdfs.size + 1}`;
+    uploadedWhatsAppPdfs.set(mediaId, Buffer.from(await file.arrayBuffer()));
+    return new Response(JSON.stringify({ id: mediaId }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  if (url.startsWith('https://graph.facebook.com/v27.0/19999999999/messages')) {
+    const payload = JSON.parse(String(init?.body ?? '{}'));
+    whatsappRequests.push(payload);
+    return new Response(JSON.stringify({ messages: [{ id: `local-whatsapp-${whatsappRequests.length}` }] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  return nativeFetch(input, init);
 };
 
 const { initializeApp, deleteApp } = await import('firebase-admin/app');
@@ -41,6 +70,7 @@ const {
   getTripInvoiceDownloadUrlForCaller,
   getTripInvoiceArchiveForCaller,
 } = await import('../functions/lib/lib/tripInvoices.js');
+const { sendWhatsAppTripUpdate, retryWhatsAppTripUpdates } = await import('../functions/lib/lib/whatsappTripUpdates.js');
 const { getFirestore } = await import('firebase-admin/firestore');
 const { getStorage } = await import('firebase-admin/storage');
 const db = getFirestore(app);
@@ -66,6 +96,7 @@ const booking = {
   status: 'completed',
   customerUid,
   assignedDriverUid: driverUid,
+  whatsappUpdatesOptIn: true,
   reference: 'DRX-AUDIT1',
   pickup: { label: 'Gurugram, Haryana', state: 'Haryana' },
   destination: { label: 'Faridabad, Haryana', state: 'Haryana' },
@@ -98,9 +129,9 @@ try {
   await Promise.all([
     db.doc(`bookings/${bookingId}`).set({ customerUid, assignedDriverUid: driverUid, status: 'completed' }),
     db.doc(`customerProfiles/${customerUid}`).set({ fullName: 'Invoice Customer', email: customerEmail }),
-    db.doc(`users/${customerUid}`).set({ displayName: 'Invoice Customer', email: customerEmail }),
-    db.doc(`driverProfiles/${driverUid}`).set({ fullName: 'Invoice Driver', email: driverEmail }),
-    db.doc(`users/${driverUid}`).set({ displayName: 'Invoice Driver', email: driverEmail }),
+    db.doc(`users/${customerUid}`).set({ displayName: 'Invoice Customer', email: customerEmail, phoneNumberE164: '+919999900001' }),
+    db.doc(`driverProfiles/${driverUid}`).set({ fullName: 'Invoice Driver', email: driverEmail, phoneE164: '+919999900002', whatsappUpdatesOptIn: true }),
+    db.doc(`users/${driverUid}`).set({ displayName: 'Invoice Driver', email: driverEmail, phoneNumberE164: '+919999900002' }),
     db.doc('appConfig/invoice').set(issuer),
   ]);
 
@@ -134,13 +165,31 @@ try {
   assert.equal(invoice.pdfStatus, 'ready');
   assert.equal(invoice.emailStatus, 'sent');
   assert.equal(resendRequests.length, 2, 'one customer and one driver email are sent');
+  assert.equal(whatsappRequests.length, 2, 'one customer and one driver WhatsApp invoice are sent');
+  assert.equal(uploadedWhatsAppPdfs.size, 2, 'both invoice PDFs are uploaded to WhatsApp');
   assert.notEqual(resendRequests[0].to[0], resendRequests[1].to[0]);
+  assert.deepEqual(
+    whatsappRequests.map((message) => message.to).sort(),
+    ['919999900001', '919999900002'],
+    'customer and driver invoices go to their own WhatsApp numbers',
+  );
+  for (const message of whatsappRequests) {
+    assert.equal(message.type, 'template', 'out-of-window WhatsApp invoices use approved document templates');
+    const header = message.template.components.find((component) => component.type === 'header');
+    const mediaId = header?.parameters?.[0]?.document?.id;
+    const pdf = uploadedWhatsAppPdfs.get(mediaId);
+    assert.ok(pdf?.subarray(0, 8).toString('ascii').startsWith('%PDF-1.4'), 'WhatsApp attachment is a generated PDF');
+  }
   const customerEmailMessage = resendRequests.find((message) => message.tags?.some((tag) => tag.value === 'trip-invoice-customer'));
   const driverEmailMessage = resendRequests.find((message) => message.tags?.some((tag) => tag.value === 'trip-invoice-driver'));
   assert.equal(customerEmailMessage?.to[0], customerEmail, 'customer invoice email goes to the customer');
   assert.match(customerEmailMessage?.html ?? '', /CUSTOMER TRIP INVOICE/);
   assert.equal(driverEmailMessage?.to[0], driverEmail, 'driver settlement email goes to the driver');
   assert.match(driverEmailMessage?.html ?? '', /DRIVER SETTLEMENT/);
+  const customerWhatsApp = whatsappRequests.find((message) => message.to === '919999900001');
+  const driverWhatsApp = whatsappRequests.find((message) => message.to === '919999900002');
+  assert.equal(customerWhatsApp?.template?.name, 'drivx_customer_trip_invoice_test');
+  assert.equal(driverWhatsApp?.template?.name, 'drivx_driver_trip_statement_test');
 
   const customerDownload = await getTripInvoiceDownloadUrlForCaller({ uid: customerUid, claims: { admin: false, ops: false } }, { bookingId, side: 'customer' });
   const driverDownload = await getTripInvoiceDownloadUrlForCaller({ uid: driverUid, claims: { admin: false, ops: false } }, { bookingId, side: 'driver' });
@@ -152,6 +201,11 @@ try {
     const stored = await bucket.file(invoice[side].storagePath).download();
     const pdf = stored[0];
     assert.ok(pdf.subarray(0, 8).toString('ascii').startsWith('%PDF-1.4'), `${side} PDF has a valid PDF header`);
+    const whatsAppRecipient = side === 'customer' ? '919999900001' : '919999900002';
+    const whatsAppInvoice = whatsappRequests.find((message) => message.to === whatsAppRecipient);
+    const whatsAppMediaId = whatsAppInvoice?.template?.components
+      .find((component) => component.type === 'header')?.parameters?.[0]?.document?.id;
+    assert.ok(uploadedWhatsAppPdfs.get(whatsAppMediaId)?.equals(pdf), `${side} WhatsApp attachment exactly matches the archived invoice PDF`);
     const body = pdf.toString('latin1');
     assert.ok(body.includes(side === 'customer' ? 'CUSTOMER TRIP INVOICE' : 'DRIVER SETTLEMENT INVOICE'));
     assert.ok(body.includes('DRX-AUDIT1'), `${side} PDF contains the booking reference`);
@@ -172,6 +226,40 @@ try {
   const second = await invoiceRef.get();
   assert.equal(second.data().customerInvoiceNumber, invoice.customerInvoiceNumber, 'retry reuses invoice numbers');
   assert.equal(resendRequests.length, 2, 'retry does not send duplicate emails');
+  assert.equal(whatsappRequests.length, 2, 'retry does not send duplicate WhatsApp invoices');
+
+  const tripBooking = { ...booking, status: 'driver_en_route', reference: 'DRX-WA-RETRY', whatsappUpdatesOptIn: true };
+  await db.doc(`bookings/${bookingId}`).set(tripBooking, { merge: true });
+  await sendWhatsAppTripUpdate({
+    bookingId,
+    stateKey: 'driver_en_route_audit',
+    side: 'customer',
+    booking: tripBooking,
+    body: 'Your DrivX driver is on the way to pickup for booking DRX-WA-RETRY.',
+  });
+  const tripEventId = createHash('sha256').update(`trip-update:${bookingId}:driver_en_route_audit:customer`).digest('hex');
+  const tripEventRef = db.doc(`whatsappTripUpdateEvents/${tripEventId}`);
+  assert.equal((await tripEventRef.get()).get('status'), 'awaiting_approved_template', 'out-of-window trip updates wait for a Utility template');
+
+  const conversationId = createHash('sha256').update('19999999999:919999900001').digest('hex');
+  await db.doc(`whatsappConversationLinks/${conversationId}`).set({ lastInboundAtMs: Date.now() });
+  await tripEventRef.set({ retryAfterMs: 0 }, { merge: true });
+  await retryWhatsAppTripUpdates();
+  assert.equal((await tripEventRef.get()).get('status'), 'sent', 'the retry sends when a WhatsApp service window opens');
+  assert.equal(whatsappRequests.length, 3, 'the waiting status update is delivered once');
+  assert.equal(whatsappRequests[2].type, 'text', 'an open customer service window uses a WhatsApp text');
+  assert.match(whatsappRequests[2].text.body, /driver is on the way/);
+
+  await sendWhatsAppTripUpdate({
+    bookingId,
+    stateKey: 'driver_en_route_opted_out_audit',
+    side: 'customer',
+    booking: { ...tripBooking, whatsappUpdatesOptIn: false },
+    body: 'This must not be sent without trip-message opt-in.',
+  });
+  const optedOutId = createHash('sha256').update(`trip-update:${bookingId}:driver_en_route_opted_out_audit:customer`).digest('hex');
+  assert.equal((await db.doc(`whatsappTripUpdateEvents/${optedOutId}`).get()).get('status'), 'skipped_no_whatsapp_opt_in');
+  assert.equal(whatsappRequests.length, 3, 'WhatsApp is not sent if the customer has not opted in');
 
   const archive = await getTripInvoiceArchiveForCaller(
     { uid: 'invoice-admin', claims: { admin: true, ops: false } },
@@ -180,7 +268,7 @@ try {
   const zip = Buffer.from(archive.zipBase64, 'base64');
   assert.equal(zip.readUInt32LE(0), 0x04034b50, 'admin archive is a ZIP file');
   assert.ok(zip.includes(Buffer.from('DRX-AUDIT1')), 'archive contains the invoice PDF and trip reference');
-  console.log('Invoice audit passed: separate PDFs, party details, GST/settlement rows, two emails, idempotent retry, admin ZIP export.');
+  console.log('Invoice/WhatsApp audit passed: customer and driver PDFs, exact archived-PDF match, GST/settlement rows, opted-in template delivery, trip-update retry, opt-out gating, idempotent retry, admin ZIP export.');
 } finally {
   const invoice = await db.doc(`tripInvoices/${bookingId}`).get();
   const paths = ['customer', 'driver']
@@ -198,6 +286,9 @@ try {
     ...['customer', 'driver'].map((side) => db.collection('emailDeliveryEvents')
       .where('bookingId', '==', bookingId).where('invoiceSide', '==', side).get()
       .then((snapshot) => Promise.all(snapshot.docs.map((row) => row.ref.delete())))),
+    db.collection('whatsappTripUpdateEvents').where('bookingId', '==', bookingId).get()
+      .then((snapshot) => Promise.all(snapshot.docs.map((row) => row.ref.delete()))),
+    db.doc(`whatsappConversationLinks/${createHash('sha256').update('19999999999:919999900001').digest('hex')}`).delete().catch(() => {}),
   ]);
   await deleteApp(app);
   globalThis.fetch = nativeFetch;

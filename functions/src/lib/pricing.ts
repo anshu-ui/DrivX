@@ -86,6 +86,11 @@ export function asRule(id: string, raw: Record<string, unknown>): PricingRuleRec
     updatedAtMs: epochMs(raw.updatedAtMs),
     packages: Array.isArray(raw.packages) ? (raw.packages as PricingRuleRecord['packages']) : [],
     slabs: Array.isArray(raw.slabs) ? (raw.slabs as PricingRuleRecord['slabs']) : [],
+    // Legacy rate cards that predate explicit pickup waiting terms inherit the
+    // launch policy. An intentional zero remains zero for admin-controlled
+    // exemptions.
+    includedWaitMinutes: Number(raw.includedWaitMinutes ?? 10),
+    waitChargePerMinutePaise: Number(raw.waitChargePerMinutePaise ?? 200),
     slabOverflowPerKmPaise: Number(raw.slabOverflowPerKmPaise ?? 0),
     // A rule written before the rounding rule existed billed the nearest tenth,
     // which is what that field's absence has to mean.

@@ -12,7 +12,7 @@ import {
 } from '@drivx/domain';
 import { authAdmin, db, epochMs, rtdb, serverTimestamp } from '../lib/admin';
 import { CALLABLE_OPTIONS } from '../lib/config';
-import { failedPrecondition, notFound, notImplemented, parseInput, permissionDenied } from '../lib/errors';
+import { failedPrecondition, notFound, parseInput, permissionDenied } from '../lib/errors';
 import { requireCustomer, requireDriver } from '../lib/guards';
 import { deliverInbox } from '../lib/notify';
 import { consumeTripOtp, ensureTripOtp, type TripOtpPurpose } from '../lib/otp';
@@ -421,10 +421,9 @@ export async function tripCodesForCustomer(callerUid: string, raw: unknown) {
  * customer's protection: the trip is metered from the dial the driver reports
  * standing at the car, and the code is what proves they were.
  *
- * A driver who has not confirmed arrival by geofence is not blocked — entering
- * the customer's code *is* the arrival proof we trust — but the log records the
- * arrival as manually confirmed, so the office can see which trips never had a
- * settled GPS fix.
+ * The driver confirms arrival separately at pickup. The start code opens the
+ * trip only after that server-recorded arrival, and the fare includes any
+ * chargeable pickup wait accumulated before the customer shares the code.
  */
 export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
   const caller = requireDriver(request);
@@ -436,25 +435,49 @@ export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
   if (status === 'trip_started' || status === 'in_progress') {
     throw failedPrecondition('This trip is already running. Post the meter reading instead.');
   }
-  if (!STARTABLE.includes(status)) {
-    throw failedPrecondition(`A trip cannot be started from "${status}".`);
+  if (status !== 'driver_arrived') {
+    throw failedPrecondition(
+      status === 'assigned' || status === 'driver_en_route'
+        ? 'The driver must mark “I’m here” at pickup before the start code can begin the trip.'
+        : `A trip cannot be started from "${status}".`,
+    );
   }
-  const arrived = status === 'driver_arrived';
+
+  const now = Date.now();
+  const arrivedAtMs = epochMs(booking.arrivalConfirmedAtMs);
+  if (arrivedAtMs === null) {
+    throw failedPrecondition('Pickup arrival has not been recorded. Ask the driver to refresh GPS and tap “I’m here” again.');
+  }
+  const scheduledForMs = epochMs(booking.scheduledForMs);
+  const waitStartsAtMs = Math.max(arrivedAtMs, scheduledForMs ?? arrivedAtMs);
+  const waitMinutes = Math.max(0, Math.ceil((now - waitStartsAtMs) / 60_000));
+  const quote = readQuote(booking);
+  const rule = await ruleForQuote(booking, quote);
+  const waitingFare = meteredTrip({
+    rule,
+    quote,
+    quotedDistanceMeters: quotedDistance(booking),
+    startOdometerKm: input.odometerKm,
+    odometerKm: input.odometerKm,
+    tripStartMs: now,
+    scheduledForMs,
+    waitingMinutes: waitMinutes,
+    kind: 'estimate',
+    nowMs: now,
+  });
 
   await consumeTripOtp({ bookingId: input.bookingId, purpose: 'trip_start', code: input.code, actorUid: caller.uid });
 
-  const now = Date.now();
-  const scheduledForMs = epochMs(booking.scheduledForMs);
   const policySnap = await db().doc(`${COLLECTIONS.appConfig}/driverPerformance`).get();
   const policy = policySnap.data() ?? {};
   const graceMinutes = Number.isInteger(policy.arrivalGraceMinutes) && Number(policy.arrivalGraceMinutes) >= 0
     ? Math.min(180, Number(policy.arrivalGraceMinutes))
     : 10;
-  // Measure OTR when the driver verifies the start OTP. An earlier arrival
-  // does not excuse starting the trip after the scheduled time plus grace.
+  // Measure OTR from the driver's server-recorded arrival. Customer delay
+  // before using the start code must not count against the driver.
   const startOtpLateSeconds = scheduledForMs === null
     ? null
-    : Math.max(0, Math.floor((now - scheduledForMs - graceMinutes * 60_000) / 1000));
+    : Math.max(0, Math.floor((arrivedAtMs - scheduledForMs - graceMinutes * 60_000) / 1000));
   const countedArrival = scheduledForMs !== null && booking.arrivalPerformanceCounted !== true;
   const onTime = startOtpLateSeconds !== null && startOtpLateSeconds === 0;
   const driverRef = db().doc(`driverProfiles/${caller.uid}`);
@@ -465,7 +488,7 @@ export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
       throw permissionDenied('This booking is no longer assigned to your driver account.');
     }
     const freshStatus = String(freshBooking.get('status') ?? '');
-    if (!STARTABLE.includes(freshStatus as BookingStatus)) {
+    if (freshStatus !== 'driver_arrived') {
       throw failedPrecondition(`A trip cannot be started from "${freshStatus}".`);
     }
     tx.update(bookingRefDoc, {
@@ -473,11 +496,14 @@ export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
     tripStartedAtMs: now,
     startOdometerKm: input.odometerKm,
     currentOdometerKm: input.odometerKm,
+    pickupWaitingMinutes: waitMinutes,
+    runningFare: waitingFare,
     startOtpAtMs: now,
     startOtpLateSeconds,
-    // Keep legacy reporting fields aligned with the authoritative OTP time.
-    arrivalConfirmedAtMs: arrived ? (booking.arrivalConfirmedAtMs ?? now) : now,
-    arrivalConfirmedManually: arrived ? Boolean(booking.arrivalConfirmedManually) : true,
+    // The server arrival time is the anchor for customer waiting, while OTR
+    // continues to be measured from the scheduled pickup time.
+    arrivalConfirmedAtMs: arrivedAtMs,
+    arrivalConfirmedManually: Boolean(booking.arrivalConfirmedManually),
     arrivalLateSeconds: startOtpLateSeconds,
     arrivalOnTime: startOtpLateSeconds === null ? null : onTime,
     arrivalPerformanceCounted: countedArrival,
@@ -527,7 +553,7 @@ export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
     actorRole: 'driver',
     fromStatus: status,
     toStatus: 'trip_started',
-    payload: { startOdometerKm: input.odometerKm, arrivalWasManual: !arrived },
+    payload: { startOdometerKm: input.odometerKm, pickupWaitingMinutes: waitMinutes, arrivalWasManual: Boolean(booking.arrivalConfirmedManually) },
   });
 
   log({ fn: 'verifyTripOtp', outcome: 'started', actorUid: caller.uid, bookingId: input.bookingId, startOdometerKm: input.odometerKm });
@@ -573,6 +599,7 @@ export const recordOdometer = onCall(CALLABLE_OPTIONS, async (request) => {
     odometerKm: input.odometerKm,
     tripStartMs,
     scheduledForMs: epochMs(booking.scheduledForMs),
+    waitingMinutes: Number(booking.pickupWaitingMinutes ?? 0),
     kind: 'estimate',
     nowMs: now,
   });
@@ -676,6 +703,7 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
     odometerKm: input.odometerKm,
     tripStartMs,
     scheduledForMs: epochMs(booking.scheduledForMs),
+    waitingMinutes: Number(booking.pickupWaitingMinutes ?? 0),
     kind: 'final',
     nowMs: now,
   });
@@ -722,6 +750,7 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
         finalFare,
         actualDistanceMeters: runMetres,
         actualDurationSeconds: durationSeconds,
+        pickupWaitingMinutes: Number(booking.pickupWaitingMinutes ?? 0),
         lateStartSeconds: typeof booking.startOtpLateSeconds === 'number' ? booking.startOtpLateSeconds : typeof booking.arrivalLateSeconds === 'number' ? booking.arrivalLateSeconds : null,
         arrivedLateSeconds: typeof booking.startOtpLateSeconds === 'number' ? booking.startOtpLateSeconds : typeof booking.arrivalLateSeconds === 'number' ? booking.arrivalLateSeconds : null,
         // Re-pinned from the metered receipt. At booking time this block priced
@@ -749,6 +778,7 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
         quotedDistanceMeters: booking.estimatedDistanceMeters ?? null,
         actualDistanceMeters: runMetres,
         durationSeconds,
+        waitingMinutes: Number(booking.pickupWaitingMinutes ?? 0),
         startOdometerKm: start,
         endOdometerKm: input.odometerKm,
         currency: finalFare.currency,
@@ -865,16 +895,118 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
   };
 });
 
-/**
- * Manual arrival confirmation for when GPS has failed.
- *
- * Still unbuilt on purpose: with the trip-start OTP in place, a driver entering
- * the customer's code already has the stronger proof of arrival, so this call
- * would be a second door with nothing behind it until geofenced arrival exists.
- */
+/** Record the assigned driver's arrival only when their fresh GPS fix is at pickup. */
 export const confirmArrival = onCall(CALLABLE_OPTIONS, async (request) => {
   const caller = requireDriver(request);
-  const input = parseInput(bookingRef.extend({ reason: z.string().trim().min(6).max(240) }), request.data);
-  log({ fn: 'confirmArrival', outcome: 'not_implemented', actorUid: caller.uid, bookingId: input.bookingId });
-  throw notImplemented('Phase 4', 'confirmArrival');
+  const input = parseInput(bookingRef, request.data);
+  const bookingRefDoc = db().doc(bookingRefPath(input.bookingId));
+  const booking = await readBooking(input.bookingId);
+  assertAssignedDriver(booking, caller.uid);
+  if (booking.status === 'driver_arrived') {
+    return {
+      bookingId: input.bookingId,
+      status: 'driver_arrived' as const,
+      arrivalConfirmedAtMs: epochMs(booking.arrivalConfirmedAtMs),
+      waitingStartedAtMs: epochMs(booking.waitingStartedAtMs),
+    };
+  }
+  if (booking.status !== 'assigned' && booking.status !== 'driver_en_route') {
+    throw failedPrecondition(`Pickup arrival cannot be recorded from "${String(booking.status)}".`);
+  }
+
+  const locationSnapshot = await rtdb().ref(`driverLocations/${caller.uid}`).get();
+  const location = locationSnapshot.val() as Record<string, unknown> | null;
+  const now = Date.now();
+  const receivedAtMs = Number(location?.receivedAtMs ?? 0);
+  const fixTimeMs = Number(location?.fixTimeMs ?? 0);
+  const accuracyMeters = Number(location?.accuracyMeters ?? Number.POSITIVE_INFINITY);
+  const lat = Number(location?.lat);
+  const lng = Number(location?.lng);
+  if (
+    !location || !Number.isFinite(lat) || lat < -90 || lat > 90 ||
+    !Number.isFinite(lng) || lng < -180 || lng > 180 ||
+    !Number.isFinite(receivedAtMs) || receivedAtMs > now + 10_000 || now - receivedAtMs > 30_000 ||
+    !Number.isFinite(fixTimeMs) || fixTimeMs > now + 10_000 || now - fixTimeMs > 30_000 || accuracyMeters > 100
+  ) {
+    throw failedPrecondition('A fresh, accurate GPS fix is needed. Keep location on, wait for the map to update, then tap “I’m here” again.');
+  }
+
+  const pickupGeofence = booking.pickupGeofence && typeof booking.pickupGeofence === 'object'
+    ? booking.pickupGeofence as Record<string, unknown>
+    : {};
+  const center = pickupGeofence.center && typeof pickupGeofence.center === 'object'
+    ? pickupGeofence.center as Record<string, unknown>
+    : null;
+  const pickupPlace = booking.pickup && typeof booking.pickup === 'object'
+    ? booking.pickup as Record<string, unknown>
+    : {};
+  const pickupLocation = pickupPlace.location && typeof pickupPlace.location === 'object'
+    ? pickupPlace.location as Record<string, unknown>
+    : {};
+  const pickupLat = Number(center?.lat ?? pickupLocation.lat);
+  const pickupLng = Number(center?.lng ?? pickupLocation.lng);
+  if (!Number.isFinite(pickupLat) || !Number.isFinite(pickupLng)) {
+    throw failedPrecondition('The pickup location is missing. Contact DrivX support before starting this trip.');
+  }
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const latDelta = radians(lat - pickupLat);
+  const lngDelta = radians(lng - pickupLng);
+  const haversine = Math.sin(latDelta / 2) ** 2 + Math.cos(radians(pickupLat)) * Math.cos(radians(lat)) * Math.sin(lngDelta / 2) ** 2;
+  const distanceMeters = 6_371_000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+  const configuredRadius = Number(pickupGeofence.radiusMeters ?? 150);
+  const allowedMeters = Math.min(300, Math.max(150, Number.isFinite(configuredRadius) ? configuredRadius : 150) + Math.min(accuracyMeters, 100));
+  if (distanceMeters > allowedMeters) {
+    throw failedPrecondition(`You are about ${Math.round(distanceMeters)} m from pickup. Move to the pickup point before marking “I’m here”.`);
+  }
+
+  const arrivalConfirmedAtMs = now;
+  const scheduledForMs = epochMs(booking.scheduledForMs);
+  const waitingStartedAtMs = Math.max(arrivalConfirmedAtMs, scheduledForMs ?? arrivalConfirmedAtMs);
+  let changed = false;
+  await db().runTransaction(async (tx) => {
+    const fresh = await tx.get(bookingRefDoc);
+    if (!fresh.exists || fresh.get('assignedDriverUid') !== caller.uid) {
+      throw permissionDenied('This booking is no longer assigned to your driver account.');
+    }
+    if (fresh.get('status') === 'driver_arrived') return;
+    const currentStatus = String(fresh.get('status') ?? '');
+    if (currentStatus !== 'assigned' && currentStatus !== 'driver_en_route') {
+      throw failedPrecondition(`Pickup arrival cannot be recorded from "${currentStatus}".`);
+    }
+    if (!canTransition(currentStatus as BookingStatus, 'driver_arrived', 'driver')) {
+      throw failedPrecondition(`The trip state machine does not allow pickup arrival from "${currentStatus}".`);
+    }
+    changed = true;
+    tx.update(bookingRefDoc, {
+      status: 'driver_arrived',
+      arrivalConfirmedAtMs,
+      arrivalConfirmedManually: false,
+      waitingStartedAtMs,
+      stateVersion: Number(fresh.get('stateVersion') ?? 0) + 1,
+      updatedAtMs: serverTimestamp(),
+    });
+  });
+  if (!changed) {
+    const fresh = await bookingRefDoc.get();
+    return {
+      bookingId: input.bookingId,
+      status: 'driver_arrived' as const,
+      arrivalConfirmedAtMs: epochMs(fresh.get('arrivalConfirmedAtMs')),
+      waitingStartedAtMs: epochMs(fresh.get('waitingStartedAtMs')),
+    };
+  }
+  await Promise.all([
+    rtdb().ref(`activeBookings/${input.bookingId}`).update({ status: 'driver_arrived', updatedAtMs: arrivalConfirmedAtMs }),
+    writeEvent({
+      bookingId: input.bookingId,
+      type: 'driver_arrived',
+      actorUid: caller.uid,
+      actorRole: 'driver',
+      fromStatus: booking.status as BookingStatus,
+      toStatus: 'driver_arrived',
+      payload: { distanceMeters: Math.round(distanceMeters), accuracyMeters, arrivalConfirmedAtMs, waitingStartedAtMs },
+    }),
+  ]);
+  log({ fn: 'confirmArrival', outcome: 'arrived', actorUid: caller.uid, bookingId: input.bookingId, distanceMeters: Math.round(distanceMeters) });
+  return { bookingId: input.bookingId, status: 'driver_arrived' as const, arrivalConfirmedAtMs, waitingStartedAtMs };
 });

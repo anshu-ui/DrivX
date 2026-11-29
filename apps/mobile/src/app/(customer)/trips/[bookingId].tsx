@@ -12,6 +12,7 @@ import { TripTrackingShare } from '../../../features/customer/TripTrackingShare'
 import { useLiveCustomerFix, useLiveDriverFix, usePublishCustomerLocation } from '../../../features/customer/liveLocation';
 import { useBookingDetail } from '../../../features/customer/queries';
 import { openTripInvoice } from '../../../features/tripInvoices';
+import { PickupWaitCard } from '../../../features/trip/PickupWaitCard';
 import {
   addressLine,
   cancellationReasonLabel,
@@ -194,10 +195,10 @@ export default function TripDetail() {
               destination={booking.destination}
               driverFix={driverFix}
               customerFix={customerFix}
-              routeMode={['assigned', 'driver_en_route'].includes(booking.status) ? 'pickup' : 'trip'}
-              routePolyline={driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route'].includes(booking.status) ? 'pickup' : 'destination')
+              routeMode={['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? 'pickup' : 'trip'}
+              routePolyline={driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? 'pickup' : 'destination')
                 ? driverFix.routePolyline
-                : (booking.status === 'driver_en_route' ? booking.pickupRoutePolyline : booking.status === 'assigned' ? null : booking.routePolyline)}
+                : (['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? booking.pickupRoutePolyline : booking.routePolyline)}
               title="Live driver map"
             />
             {['assigned', 'driver_en_route', 'driver_arrived', 'trip_started', 'in_progress', 'destination_reached'].includes(booking.status) ? (
@@ -227,6 +228,15 @@ export default function TripDetail() {
                   </Text>
                 ) : null}
               </Card>
+            ) : null}
+            {['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? (
+              <PickupWaitCard
+                arrivalConfirmedAtMs={booking.arrivalConfirmedAtMs}
+                waitingStartedAtMs={booking.waitingStartedAtMs}
+                freeMinutes={booking.pickupWaitFreeMinutes}
+                ratePaise={booking.pickupWaitRatePaise}
+                active={booking.status === 'driver_arrived'}
+              />
             ) : null}
           </>
         ) : null}
@@ -358,6 +368,7 @@ export default function TripDetail() {
                 ? 'Distance not read from the dial'
                 : `${(summary.actualDistanceMeters / 1000).toFixed(1)} km driven`}{' '}
               · Duration {summary.durationSeconds !== null ? `${Math.round(summary.durationSeconds / 60)} min` : 'not finished'}
+              {summary.waitingMinutes !== null ? ` · Pickup wait ${summary.waitingMinutes} min` : ''}
             </Text>
             {summary.startOdometerKm !== null && summary.endOdometerKm !== null ? (
               <Text variant="caption" tone="muted">

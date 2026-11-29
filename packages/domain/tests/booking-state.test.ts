@@ -30,7 +30,7 @@ describe('who may end a booking', () => {
 
   it('gives a driver who cannot attend the way back to the pool', () => {
     expect(canTransition('assigned', 'searching_driver', 'driver')).toBe(true);
-    expect(allowedNextStates('assigned', 'driver')).toEqual(['driver_en_route', 'searching_driver']);
+    expect(allowedNextStates('assigned', 'driver')).toEqual(['driver_en_route', 'driver_arrived', 'searching_driver']);
   });
 
   it('records no driver among the ways a booking ends', () => {

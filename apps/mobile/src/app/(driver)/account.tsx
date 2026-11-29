@@ -297,8 +297,8 @@ export default function DriverAccount() {
 
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md, borderTopWidth: theme.borderWidth.hairline, borderTopColor: theme.colors.border, paddingTop: theme.spacing.md }}>
               <View style={{ flex: 1, gap: theme.spacing.xxs }}>
-                <Text variant="bodyStrong">WhatsApp trip sheets</Text>
-                <Text variant="caption" tone="muted">Send your assigned booking, customer contact and fare estimate to your WhatsApp after you opt in.</Text>
+                <Text variant="bodyStrong">WhatsApp trip updates and PDFs</Text>
+                <Text variant="caption" tone="muted">Optional trip messages: assignment details, pickup/status updates and your completed-trip settlement PDF. Offers are separate.</Text>
               </View>
               <Switch
                 accessibilityLabel="Receive assigned trip sheets on WhatsApp"

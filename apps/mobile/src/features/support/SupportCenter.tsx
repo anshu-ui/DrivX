@@ -38,7 +38,7 @@ export function SupportCenter({ role }: { role: LegalRole }) {
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showPastTickets, setShowPastTickets] = useState(false);
-  const whatsappPulse = useRef(new Animated.Value(0)).current;
+  const [whatsappPulse] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const pulse = Animated.loop(Animated.sequence([

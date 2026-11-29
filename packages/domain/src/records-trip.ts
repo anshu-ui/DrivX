@@ -145,6 +145,10 @@ export type BookingRecord = {
 
   driverEnRouteEta: EtaEstimate | null;
   arrivalConfirmedAtMs: EpochMs | null;
+  /** Server time used to anchor the pickup waiting timer, including scheduled early arrivals. */
+  waitingStartedAtMs?: EpochMs | null;
+  /** Billable clock duration captured when the customer start OTP opens the trip. */
+  pickupWaitingMinutes?: number | null;
   /** Set when arrival was confirmed without a valid GPS fix. */
   arrivalConfirmedManually: boolean;
   tripStartedAtMs: EpochMs | null;

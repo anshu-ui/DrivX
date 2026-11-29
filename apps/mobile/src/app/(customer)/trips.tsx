@@ -145,13 +145,48 @@ function TripRow({ booking }: { booking: BookingView }) {
           </View>
         ) : null}
 
+        {booking.preferredDriverName && !booking.assignedDriverUid &&
+        (booking.status === 'requested' || booking.status === 'searching_driver') ? (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.xs, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.primarySoft }}>
+            <Ionicons name="repeat-outline" size={16} color={theme.colors.primary} />
+            <Text variant="caption" tone="primary" style={{ flex: 1 }}>
+              Requesting {booking.preferredDriverName} first. If unavailable, we’ll find another eligible driver.
+            </Text>
+          </View>
+        ) : null}
+
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm }}>
           <Text variant="caption" tone="muted">{booking.finalFare ? 'Final fare' : booking.runningFare ? 'Fare so far' : 'Estimated fare'}</Text>
           <Text variant="heading" tone="brand">{money(fare)}</Text>
         </View>
         </Card>
       </Pressable>
-      {booking.status === 'completed' ? <CustomerInvoiceButton bookingId={booking.id} /> : null}
+      {booking.status === 'completed' ? (
+        <>
+          <CustomerInvoiceButton bookingId={booking.id} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
+            <Button
+              label="Book again"
+              appearance="primary"
+              size="sm"
+              style={{ flexGrow: 1 }}
+              onPress={() => router.push(`/(customer)?rebookBookingId=${encodeURIComponent(booking.id)}`)}
+            />
+            {booking.assignedDriverUid ? (
+              <Button
+                label="Request same driver"
+                appearance="secondary"
+                size="sm"
+                style={{ flexGrow: 1 }}
+                onPress={() => router.push(`/(customer)?rebookBookingId=${encodeURIComponent(booking.id)}&preferredDriverBookingId=${encodeURIComponent(booking.id)}`)}
+              />
+            ) : null}
+          </View>
+          {driverName && booking.assignedDriverUid ? (
+            <Text variant="caption" tone="muted">We’ll ask {driverName} first if they’re available.</Text>
+          ) : null}
+        </>
+      ) : null}
     </View>
   );
 }

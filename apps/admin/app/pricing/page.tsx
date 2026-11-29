@@ -109,8 +109,11 @@ export default function PricingPage() {
       const updatedPackages = field === 'packages' ? updated.map((row) => ({ ...row, extraKmPaise: moneyInput('extraKm', Number(packagesDefault(rule, 'extraKmPaise'))), extraHourPaise: moneyInput('overtimePerHour', Number(packagesDefault(rule, 'extraHourPaise'))) })) : updated;
       const graceMinutes = Number(drafts[`${rule.id}:setting:graceMinutes`] ?? rule.data.overtimeGraceMinutes ?? 0);
       if (!Number.isInteger(graceMinutes) || graceMinutes < 0 || graceMinutes > 180) throw new Error('Overtime grace must be a whole number of minutes from 0 to 180.');
+      const freeWaitMinutes = Number(drafts[`${rule.id}:setting:freeWaitMinutes`] ?? rule.data.includedWaitMinutes ?? 10);
+      if (!Number.isInteger(freeWaitMinutes) || freeWaitMinutes < 0 || freeWaitMinutes > 180) throw new Error('Free pickup wait must be a whole number of minutes from 0 to 180.');
+      const waitChargePerMinutePaise = moneyInput('waitPerMinute', Number(rule.data.waitChargePerMinutePaise ?? 200));
       const key = `${rule.id}:${field}`; setBusy(key); setMessage(null);
-      await updateDoc(doc(db, 'pricingRules', rule.id), { [field]: field === 'packages' ? updatedPackages : updated, pricingVersion: Number(rule.data.pricingVersion ?? 1) + 1, slabOverflowPerKmPaise: moneyInput('overflowPerKm', Number(rule.data.slabOverflowPerKmPaise ?? 0)), overtimeGraceMinutes: graceMinutes, gstRate: CUSTOMER_FARE_GST_RATE, nightSurcharge: { ...night, enabled: true, mode: 'flat', flatPaise: moneyInput('nightFee', Number(night.flatPaise ?? 20_000)), fromHour, toHour }, updatedAtMs: serverTimestamp() });
+      await updateDoc(doc(db, 'pricingRules', rule.id), { [field]: field === 'packages' ? updatedPackages : updated, pricingVersion: Number(rule.data.pricingVersion ?? 1) + 1, slabOverflowPerKmPaise: moneyInput('overflowPerKm', Number(rule.data.slabOverflowPerKmPaise ?? 0)), includedWaitMinutes: freeWaitMinutes, waitChargePerMinutePaise, overtimeGraceMinutes: graceMinutes, gstRate: CUSTOMER_FARE_GST_RATE, nightSurcharge: { ...night, enabled: true, mode: 'flat', flatPaise: moneyInput('nightFee', Number(night.flatPaise ?? 20_000)), fromHour, toHour }, updatedAtMs: serverTimestamp() });
       setMessage(`${rule.id} saved. New quotes use these prices; confirmed bookings keep their saved price.`);
     } catch (error) { setMessage(describe(error)); }
     finally { setBusy(null); }
@@ -210,7 +213,7 @@ export default function PricingPage() {
     try {
       const batch = writeBatch(db);
       batch.set(doc(db, 'pricingRules', 'ggn-outstation-round-trip'), {
-        id: 'ggn-outstation-round-trip', pricingVersion: 1, serviceTypeId: 'chauffeur_outstation', zoneId: 'zone-ggn-1', currency: 'INR', pricingModel: 'hourly_package', baseFarePaise: 0, perKmPaise: 0, perMinutePaise: 0, includedWaitMinutes: 0, waitChargePerMinutePaise: 0, overtimeGraceMinutes: 0, platformFeeRate: 0, gstRate: CUSTOMER_FARE_GST_RATE,
+        id: 'ggn-outstation-round-trip', pricingVersion: 1, serviceTypeId: 'chauffeur_outstation', zoneId: 'zone-ggn-1', currency: 'INR', pricingModel: 'hourly_package', baseFarePaise: 0, perKmPaise: 0, perMinutePaise: 0, includedWaitMinutes: 10, waitChargePerMinutePaise: 200, overtimeGraceMinutes: 0, platformFeeRate: 0, gstRate: CUSTOMER_FARE_GST_RATE,
         nightSurcharge: { enabled: true, fromHour: 22, toHour: 6, mode: 'flat', flatPaise: 20_000, rate: 0 }, surge: { enabled: false, maxMultiplier: 1 }, minimumFarePaise: 0,
         packages: fares.map((fare, index) => ({ id: `d${index + 1}`, label: `${index + 1} ${index === 0 ? 'day' : 'days'}`, hours: (index + 1) * 24, includedKilometers: 0, packagePricePaise: fare * 100, extraKmPaise: 0, extraHourPaise: 12_000, sortOrder: index + 1 })),
         slabs: [], slabOverflowPerKmPaise: 0, distanceRounding: 'one_decimal', estimateValidityMinutes: 30, active: true, updatedAtMs: serverTimestamp(),
@@ -236,6 +239,26 @@ export default function PricingPage() {
       }
       await batch.commit();
       setMessage('₹200 once per eligible trip is now active when pickup or the map-estimated journey overlaps 10 PM–6 AM. Confirmed bookings keep their agreed fare.');
+    } catch (error) { setMessage(describe(error)); }
+    finally { setBusy(null); }
+  }
+
+  async function applyWaitingPolicy() {
+    if (!rules?.length) return;
+    if (rules.length > 450) { setMessage('There are too many fare rules for one update. Apply the policy to each tariff separately.'); return; }
+    setBusy('waitingPolicy'); setMessage(null);
+    try {
+      const batch = writeBatch(db);
+      for (const rule of rules) {
+        batch.update(doc(db, 'pricingRules', rule.id), {
+          includedWaitMinutes: 10,
+          waitChargePerMinutePaise: 200,
+          pricingVersion: Number(rule.data.pricingVersion ?? 1) + 1,
+          updatedAtMs: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      setMessage('Pickup wait is now 10 minutes free, then ₹2 per started minute across all fare rules. New bookings use this policy; confirmed bookings keep their saved terms.');
     } catch (error) { setMessage(describe(error)); }
     finally { setBusy(null); }
   }
@@ -298,18 +321,19 @@ export default function PricingPage() {
         </section>
         <section className="mt-5 rounded-card border border-line bg-surface p-5 shadow-card">
           <h2 className="text-lg font-semibold">Driver on-time arrival (OTR)</h2>
-          <p className="mt-1 text-sm text-ink-muted">OTR is measured when the driver verifies the start OTP against scheduled pickup plus grace. A ₹50 late-start penalty is added to driver dues after trip completion; set the amount to ₹0 to turn it off.</p>
+          <p className="mt-1 text-sm text-ink-muted">OTR is measured from the server-recorded “I’m here” arrival against scheduled pickup plus grace. Customer time before entering the start OTP does not count as driver lateness. A ₹50 late-arrival penalty is added to driver dues after trip completion; set the amount to ₹0 to turn it off.</p>
           <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="text-sm font-medium">Start-time grace after pickup (minutes)<input aria-label="Driver start-time grace minutes" type="number" min="0" max="180" step="1" value={arrivalGrace} onChange={(event) => setArrivalGrace(event.target.value)} className="mt-1 block w-40 rounded-control border border-line bg-surface px-3 py-2" /></label>
             <label className="text-sm font-medium">Late-start penalty (₹)<input aria-label="Late-start penalty rupees" type="number" min="0" step="1" value={latePenalty} onChange={(event) => setLatePenalty(event.target.value)} className="mt-1 block w-40 rounded-control border border-line bg-surface px-3 py-2" /></label>
             <label className="text-sm font-medium">Penalty tax (%)<input aria-label="Late arrival penalty tax percent" type="number" min="0" max="100" step="0.1" value={latePenaltyGst} onChange={(event) => setLatePenaltyGst(event.target.value)} className="mt-1 block w-32 rounded-control border border-line bg-surface px-3 py-2" /></label>
             <button type="button" onClick={() => void saveDriverPerformance()} disabled={busy === 'driverPerformance'} className="rounded-control bg-accent px-4 py-2.5 text-sm font-semibold text-ink-on-brand disabled:opacity-50">{busy === 'driverPerformance' ? 'Saving…' : 'Save OTR policy'}</button>
           </div>
-          <p className="mt-3 text-xs text-ink-muted">The backend timestamps start-OTP verification. Trips without a scheduled pickup time have no OTR sample. Existing trips keep their saved terms.</p>
+          <p className="mt-3 text-xs text-ink-muted">The backend timestamps the driver’s arrival at pickup. Trips without a scheduled pickup time have no OTR sample. Existing trips keep their saved terms.</p>
         </section>
         {rules?.some((rule) => rule.id === 'ggn-outstation-per-km') ? <section className="mt-5 rounded-card border border-line bg-surface p-5 shadow-card"><h2 className="text-lg font-semibold">Outstation one-way rate chart</h2><p className="mt-1 text-sm text-ink-muted">Packages run from 100 km through 3,000 km. Distance beyond the selected package is ₹10/km. Local fare rules remain separate.</p></section> : null}
         {rules && services && (!rules.some((rule) => rule.id === 'ggn-outstation-round-trip') || services.find((service) => service.id === 'chauffeur_outstation')?.data.roundTripPricingRuleId !== 'ggn-outstation-round-trip') ? <section className="mt-5 rounded-card border border-line bg-surface p-5 shadow-card"><h2 className="text-lg font-semibold">Outstation round-trip packages</h2><p className="mt-1 text-sm text-ink-muted">Enable the approved 1–30 day rate chart. Kilometres are not billed separately; overtime after the package is ₹2/minute.</p><button type="button" onClick={() => void enableOutstationRoundTrip()} disabled={busy === 'outstationRoundTrip'} className="mt-4 rounded-control bg-accent px-4 py-2.5 text-sm font-semibold text-ink-on-brand disabled:opacity-50">{busy === 'outstationRoundTrip' ? 'Enabling…' : 'Enable outstation day packages'}</button></section> : null}
         {rules ? <section className="mt-5 rounded-card border border-line bg-surface p-5 shadow-card"><h2 className="text-lg font-semibold">Night charge</h2><p className="mt-1 text-sm text-ink-muted">Apply the configured one-time charge when scheduled pickup is from 10 PM to 6 AM, or when the map-estimated journey overlaps that window. It is never charged per hour; confirmed bookings keep their saved fare.</p><button type="button" onClick={() => void applyNightCharge()} disabled={busy === 'nightCharge'} className="mt-4 rounded-control bg-accent px-4 py-2.5 text-sm font-semibold text-ink-on-brand disabled:opacity-50">{busy === 'nightCharge' ? 'Applying…' : 'Apply ₹200 per eligible trip'}</button></section> : null}
+        {rules ? <section className="mt-5 rounded-card border border-line bg-surface p-5 shadow-card"><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">Pickup waiting charge</h2><p className="mt-1 max-w-3xl text-sm text-ink-muted">Customer gets 10 free minutes from the driver’s verified arrival (or the scheduled pickup time when the driver arrives early). Then ₹2 per started minute until the trip start OTP. GST is calculated on the final fare and shown separately on the receipt.</p><p className="mt-2 text-xs text-ink-faint">Policy changes apply to new bookings. Confirmed trips keep the exact fare rule saved with their booking.</p></div><button type="button" onClick={() => void applyWaitingPolicy()} disabled={busy === 'waitingPolicy' || rules.length === 0} className="rounded-control bg-accent px-4 py-2.5 text-sm font-semibold text-ink-on-brand disabled:opacity-50">{busy === 'waitingPolicy' ? 'Applying…' : 'Apply 10 free min + ₹2/min to all'}</button></div></section> : null}
         <section className="mt-5 rounded-card border border-line bg-surface p-5 shadow-card">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h2 className="text-lg font-semibold">Customer services</h2><p className="mt-1 text-sm text-ink-muted">Open or pause a service for new bookings. Existing bookings keep their agreed price.</p></div>
@@ -335,6 +359,7 @@ export default function PricingPage() {
             <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{rule.id}</h2><p className="mt-1 text-sm text-ink-muted">{rule.data.active ? 'Active for new quotes' : 'Inactive'} · tariff v{Number(rule.data.pricingVersion ?? 1)} · {rule.data.pricingModel === 'distance_slab' ? 'distance bands' : 'hourly packages'}</p></div><span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-ink">{String(rule.data.zoneId ?? '')}</span></div>
             <div className="mt-4 divide-y divide-line">{rows.map((row) => { const rowId = String(row.id ?? row.sortOrder); const title = field === 'slabs' ? `Up to ${row.upToKilometers} km` : `${row.label ?? `${row.hours} hours`} · ${Number(row.includedKilometers ?? 0) === 0 ? 'time based' : `${row.includedKilometers} km included`}`; return <div key={rowId} className="flex flex-wrap items-center justify-between gap-3 py-3"><label className="text-sm font-medium">{title}</label><label className="flex items-center gap-2 text-sm text-ink-muted">₹<input aria-label={`${title} fare in rupees`} type="number" min="0" step="1" value={value(rule, field, row)} onChange={(event) => setDrafts((current) => ({ ...current, [editKey(rule.id, field, rowId)]: event.target.value }))} className="w-28 rounded-control border border-line bg-surface px-3 py-2 text-right font-mono text-ink" /></label></div>; })}</div>
             {field === 'packages' && Number(packages[0]?.includedKilometers ?? 0) === 0 ? <p className="mt-3 rounded-control bg-accent-soft p-3 text-sm text-ink-muted">Round-trip packages are day based and price by selected days only. Overtime is prorated per minute; distance is not billed separately.</p> : null}
+            <div className="mt-3 grid gap-3 rounded-control border border-line bg-surface p-4 sm:grid-cols-2"><label className="text-sm font-medium text-ink-muted">Free pickup wait (minutes)<input aria-label="Free pickup wait minutes" type="number" min="0" max="180" step="1" value={drafts[`${rule.id}:setting:freeWaitMinutes`] ?? String(rule.data.includedWaitMinutes ?? 10)} onChange={(event) => setDrafts((state) => ({ ...state, [`${rule.id}:setting:freeWaitMinutes`]: event.target.value }))} className="mt-1 block w-full rounded-control border border-line bg-surface-muted px-3 py-2 text-sm text-ink" /></label><label className="text-sm font-medium text-ink-muted">Pickup wait after free time (₹ per minute)<input aria-label="Pickup wait charge rupees per minute" type="number" min="0" step="0.5" value={drafts[`${rule.id}:setting:waitPerMinute`] ?? String(Number(rule.data.waitChargePerMinutePaise ?? 200) / 100)} onChange={(event) => setDrafts((state) => ({ ...state, [`${rule.id}:setting:waitPerMinute`]: event.target.value }))} className="mt-1 block w-full rounded-control border border-line bg-surface-muted px-3 py-2 text-sm text-ink" /></label></div>
             <div className="mt-4 grid gap-3 rounded-control bg-surface-muted p-4 sm:grid-cols-2 lg:grid-cols-3">
               {[["overflowPerKm", "Extra km / distance-slab overflow (₹/km)", Number(rule.data.slabOverflowPerKmPaise ?? 0) / 100], ["extraKm", "Hourly package extra distance (₹/km)", Number(packages[0]?.extraKmPaise ?? 0) / 100], ["overtimePerHour", "Hourly package overtime (₹/hour)", Number(packages[0]?.extraHourPaise ?? 0) / 100], ["nightFee", "Night charge (₹ per eligible trip)", Number(rule.data.nightSurcharge?.flatPaise ?? 20_000) / 100], ["nightFrom", "Night start hour (0–23)", Number(rule.data.nightSurcharge?.fromHour ?? 22)], ["nightTo", "Night end hour (0–23)", Number(rule.data.nightSurcharge?.toHour ?? 6)], ["graceMinutes", "Overtime grace (minutes)", Number(rule.data.overtimeGraceMinutes ?? 0)]].map(([key, label, current]) => <label key={String(key)} className="text-xs font-medium text-ink-muted">{String(label)}<input aria-label={String(label)} type="number" min="0" step="1" value={drafts[`${rule.id}:setting:${String(key)}`] ?? String(current)} onChange={(event) => setDrafts((state) => ({ ...state, [`${rule.id}:setting:${String(key)}`]: event.target.value }))} className="mt-1 block w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink" /></label>)}<p className="text-xs text-ink-muted">Customer fare GST: fixed at 5%.</p>
             </div>

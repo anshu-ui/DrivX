@@ -1,6 +1,8 @@
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { REGION, WHATSAPP_ACCESS_TOKEN } from '../lib/config';
 import { deliverInbox } from '../lib/notify';
+import { retryWhatsAppTripUpdates } from '../lib/whatsappTripUpdates';
 import {
   customerWhatsAppTripUpdate,
   driverWhatsAppTripUpdate,
@@ -118,6 +120,9 @@ export const notifyBookingStateChanged = onDocumentUpdated(
     if (statusChanged && customerUid) {
       const driver = after.driver as { fullName?: unknown; phoneE164?: unknown } | null;
       const estimate = after.estimate && typeof after.estimate === 'object' ? after.estimate as Record<string, unknown> : {};
+      const pricingSnapshot = after.pricingRuleSnapshot && typeof after.pricingRuleSnapshot === 'object' ? after.pricingRuleSnapshot as Record<string, unknown> : {};
+      const freeWaitMinutes = Number.isFinite(Number(pricingSnapshot.includedWaitMinutes)) ? Number(pricingSnapshot.includedWaitMinutes) : 10;
+      const waitPerMinute = Number.isFinite(Number(pricingSnapshot.waitChargePerMinutePaise)) ? money(Number(pricingSnapshot.waitChargePerMinutePaise)) : '₹2';
       const rewards = after.rewardSnapshot && typeof after.rewardSnapshot === 'object' ? after.rewardSnapshot as Record<string, unknown> : {};
       const payable = money(rewards.customerPayablePaise ?? estimate.totalPaise);
       const tripDetails = [
@@ -133,7 +138,7 @@ export const notifyBookingStateChanged = onDocumentUpdated(
       const customerMessage: Record<string, { type: 'driver_assigned' | 'trip_started' | 'trip_completed' | 'booking_cancelled' | 'driver_arrived'; title: string; body: string }> = {
         assigned: { type: 'driver_assigned', title: 'Driver assigned', body: assignedBody },
         driver_en_route: { type: 'driver_assigned', title: 'Your driver is on the way', body: `Your driver has started toward pickup for ${reference}.` },
-        driver_arrived: { type: 'driver_arrived', title: 'Your driver has arrived', body: `Your driver is at pickup for ${reference}.` },
+        driver_arrived: { type: 'driver_arrived', title: 'Your driver has arrived', body: `Your driver is at pickup for ${reference}. You have ${freeWaitMinutes} free minutes; after that, waiting is ${waitPerMinute} per started minute until the trip start code is used.` },
         trip_started: { type: 'trip_started', title: 'Trip started', body: `Your trip ${reference} is now underway.` },
         completed: { type: 'trip_completed', title: 'Trip completed', body: `Trip ${reference} is complete. Final fare: ₹${(Number(after.finalFare?.totalPaise ?? 0) / 100).toFixed(2)}.` },
         cancelled: { type: 'booking_cancelled', title: 'Booking cancelled', body: `Booking ${reference} was cancelled.` },
@@ -218,6 +223,12 @@ export const notifyBookingStateChanged = onDocumentUpdated(
       await sendWhatsAppTripUpdate({ bookingId, stateKey, side: 'driver', booking: after, body: driverUpdate });
     }
   },
+);
+
+/** Retry consented updates after an approved template is configured or a temporary send failure recovers. */
+export const retryWhatsAppTripUpdatesOnSchedule = onSchedule(
+  { region: REGION, schedule: 'every 15 minutes', secrets: [WHATSAPP_ACCESS_TOKEN], cpu: 'gcf_gen1', memory: '256MiB', maxInstances: 1, timeoutSeconds: 120 },
+  retryWhatsAppTripUpdates,
 );
 
 /** New onboarding/remittance dues and their settlement are visible to the driver. */

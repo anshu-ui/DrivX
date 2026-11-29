@@ -18,15 +18,15 @@ export const WHATSAPP_WEBHOOK_VERIFY_TOKEN = defineSecret('WHATSAPP_WEBHOOK_VERI
 export const WHATSAPP_APP_SECRET = defineSecret('WHATSAPP_APP_SECRET');
 export const WHATSAPP_ACCESS_TOKEN = defineSecret('WHATSAPP_ACCESS_TOKEN');
 export const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
-/** Meta business sender and approved template used for out-of-window booking PDFs. */
+/** Meta business sender and Utility templates used for out-of-window booking PDFs. */
 export const WHATSAPP_PHONE_NUMBER_ID = defineString('WHATSAPP_PHONE_NUMBER_ID', { default: '1520256037829503' });
-export const WHATSAPP_BOOKING_TEMPLATE_NAME = defineString('WHATSAPP_BOOKING_TEMPLATE_NAME', { default: '' });
-export const WHATSAPP_DRIVER_ASSIGNMENT_TEMPLATE_NAME = defineString('WHATSAPP_DRIVER_ASSIGNMENT_TEMPLATE_NAME', { default: '' });
-/** Optional Meta-approved document-header templates for out-of-window trip invoices. */
-export const WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME = defineString('WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME', { default: 'DISABLED' });
-export const WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME = defineString('WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME', { default: 'DISABLED' });
-/** Optional two-variable Utility template used for out-of-window lifecycle updates. */
-export const WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME = defineString('WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME', { default: 'DISABLED' });
+export const WHATSAPP_BOOKING_TEMPLATE_NAME = defineString('WHATSAPP_BOOKING_TEMPLATE_NAME', { default: 'drivx_booking_assigned' });
+export const WHATSAPP_DRIVER_ASSIGNMENT_TEMPLATE_NAME = defineString('WHATSAPP_DRIVER_ASSIGNMENT_TEMPLATE_NAME', { default: 'drivx_driver_assignment' });
+/** Document-header Utility templates for out-of-window trip invoices. */
+export const WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME = defineString('WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME', { default: 'drivx_customer_trip_invoice' });
+export const WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME = defineString('WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME', { default: 'drivx_driver_trip_statement' });
+/** Two-variable Utility template used for out-of-window lifecycle updates. */
+export const WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME = defineString('WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME', { default: 'drivx_trip_update' });
 /** Optional Meta-approved marketing template with two body variables: title and message. */
 export const WHATSAPP_MARKETING_TEMPLATE_NAME = defineString('WHATSAPP_MARKETING_TEMPLATE_NAME', { default: 'NOT_CONFIGURED' });
 

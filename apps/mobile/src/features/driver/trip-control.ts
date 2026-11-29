@@ -59,6 +59,11 @@ export type DriverTripView = {
   estimatedDurationSeconds: number | null;
   tripDirection: TripDirection | null;
   scheduledForMs: number | null;
+  arrivalConfirmedAtMs: number | null;
+  waitingStartedAtMs: number | null;
+  pickupWaitingMinutes: number | null;
+  pickupWaitFreeMinutes: number;
+  pickupWaitRatePaise: number;
   pickupEtaMinutes: number | null;
   pickupDistanceMeters: number | null;
   /** What the map quoted, what the dial has produced so far, and the receipt. */
@@ -82,6 +87,9 @@ function numberOrNull(value: unknown): number | null {
 function tripView(id: string, data: Record<string, unknown>): DriverTripView {
   const contact = data.customerContact as { fullName?: unknown; phoneE164?: unknown } | null | undefined;
   const eta = data.driverEnRouteEta as { minutes?: unknown; distanceMeters?: unknown; routePolyline?: unknown } | null | undefined;
+  const pricingSnapshot = data.pricingRuleSnapshot && typeof data.pricingRuleSnapshot === 'object'
+    ? data.pricingRuleSnapshot as Record<string, unknown>
+    : {};
   return {
     id,
     reference: typeof data.reference === 'string' ? data.reference : id,
@@ -98,6 +106,11 @@ function tripView(id: string, data: Record<string, unknown>): DriverTripView {
         ? data.tripDirection
         : null,
     scheduledForMs: toEpochMs(data.scheduledForMs),
+    arrivalConfirmedAtMs: toEpochMs(data.arrivalConfirmedAtMs),
+    waitingStartedAtMs: toEpochMs(data.waitingStartedAtMs),
+    pickupWaitingMinutes: numberOrNull(data.pickupWaitingMinutes),
+    pickupWaitFreeMinutes: Number.isFinite(Number(pricingSnapshot.includedWaitMinutes)) ? Number(pricingSnapshot.includedWaitMinutes) : 10,
+    pickupWaitRatePaise: Number.isFinite(Number(pricingSnapshot.waitChargePerMinutePaise)) ? Number(pricingSnapshot.waitChargePerMinutePaise) : 200,
     pickupEtaMinutes: numberOrNull(eta?.minutes),
     pickupDistanceMeters: numberOrNull(eta?.distanceMeters),
     estimate: fareOf(data.estimate),
@@ -245,6 +258,24 @@ export function useStartTripApproach() {
     mutationFn: (bookingId: string) => tripCall<{ bookingId: string; status: BookingStatus }>(
       'startTripApproach', { bookingId }, refresh,
     ),
+  });
+}
+
+/** Confirm arrival at pickup; the callable verifies the assigned driver’s fresh GPS fix. */
+export function useConfirmArrival() {
+  const client = useQueryClient();
+  const { user } = useSession();
+  const refresh = () => Promise.all([
+    client.invalidateQueries({ queryKey: ['driverTrip', user?.uid ?? 'anon'] }),
+    client.invalidateQueries({ queryKey: ['booking'] }),
+  ]);
+  return useMutation({
+    mutationFn: (bookingId: string) => tripCall<{
+      bookingId: string;
+      status: BookingStatus;
+      arrivalConfirmedAtMs: number | null;
+      waitingStartedAtMs: number | null;
+    }>('confirmArrival', { bookingId }, refresh),
   });
 }
 

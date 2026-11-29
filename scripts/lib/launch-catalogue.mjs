@@ -25,9 +25,9 @@ const DAY_MS = 86_400_000;
  * Local round trips retain the configured 1–12 hour prices and are time-only,
  * with no distance allowance or distance charge; overtime is ₹120/hour.
  *
- * All trip types use ₹200 per eligible hour inside the configurable night window. Tolls
- * and parking are separately disclosed actuals; waiting beyond the included time
- * is not charged until an Admin configures a rate.
+ * All trip types include ten free pickup-wait minutes, then ₹2 per started minute.
+ * The pickup wait is separate from package overtime. Tolls and parking are
+ * separately disclosed actuals.
  *
  * Fare GST defaults to 5% and remains Admin-controlled per tariff. The platform fee is 0: the business takes its
  * cut as commission on the driver's fare, not as a line on the customer's bill.
@@ -58,8 +58,7 @@ export function launchCatalogue(nowMs = Date.now()) {
     baseFarePaise: 0,
     perKmPaise: 0,
     perMinutePaise: 0,
-    // Ten free minutes at pickup; beyond that nothing is charged until the owner
-    // sets a waiting rate, so the quote never carries an unapproved line.
+    // Ten free minutes at pickup, then ₹2 for each started minute.
     includedWaitMinutes: 10,
     waitChargePerMinutePaise,
     platformFeeRate: 0,
@@ -95,8 +94,8 @@ export function launchCatalogue(nowMs = Date.now()) {
   ];
 
   const pricingRules = [
-    cityOneWay('ggn-city-one-way', 'zone-ggn-1', 0),
-    cityOneWay('del-city-one-way', 'zone-del-1', 0),
+    cityOneWay('ggn-city-one-way', 'zone-ggn-1', 200),
+    cityOneWay('del-city-one-way', 'zone-del-1', 200),
     {
       id: 'ggn-chauffeur-hourly',
       pricingVersion: 1,
@@ -107,10 +106,8 @@ export function launchCatalogue(nowMs = Date.now()) {
       baseFarePaise: 0,
       perKmPaise: 0,
       perMinutePaise: 0,
-      // The package already sells the driver's time, so waiting is not a second
-      // charge on the same clock.
-      includedWaitMinutes: 0,
-      waitChargePerMinutePaise: 0,
+      includedWaitMinutes: 10,
+      waitChargePerMinutePaise: 200,
       overtimeGraceMinutes: 0,
       platformFeeRate: 0,
       gstRate: 0.05,
@@ -145,7 +142,7 @@ export function launchCatalogue(nowMs = Date.now()) {
       perKmPaise: 0,
       perMinutePaise: 0,
       includedWaitMinutes: 10,
-      waitChargePerMinutePaise: 0,
+      waitChargePerMinutePaise: 200,
       platformFeeRate: 0,
       gstRate: 0.05,
       nightSurcharge: OUTSTATION_NIGHT,
@@ -172,8 +169,8 @@ export function launchCatalogue(nowMs = Date.now()) {
       baseFarePaise: 0,
       perKmPaise: 0,
       perMinutePaise: 0,
-      includedWaitMinutes: 0,
-      waitChargePerMinutePaise: 0,
+      includedWaitMinutes: 10,
+      waitChargePerMinutePaise: 200,
       overtimeGraceMinutes: 0,
       platformFeeRate: 0,
       gstRate: 0.05,

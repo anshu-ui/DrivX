@@ -63,6 +63,9 @@ export type OfferOutcome = {
   skipped: Array<{ uid: string; refusal: DispatchRefusal }>;
 };
 
+/** Give the requested previous driver a short head start before normal dispatch. */
+const PREFERRED_DRIVER_OFFER_WINDOW_MS = 60_000;
+
 function log(entry: Record<string, unknown>): void {
   console.log(JSON.stringify({ level: 'info', module: 'dispatch', ...entry }));
 }
@@ -188,7 +191,7 @@ async function alreadyOffered(bookingId: string): Promise<Set<string>> {
 }
 
 /**
- * Broadcast this trip to every available approved driver.
+ * Request the previous driver first when the customer asks, then use normal dispatch.
  *
  * The first successful accept transaction assigns the trip; other open offers
  * are revoked after that acceptance.
@@ -208,12 +211,52 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
   }
 
   const [waiting, offeredAlready] = await Promise.all([waitingDriversFor(), alreadyOffered(bookingId)]);
+  const preferredUid = typeof booking.preferredDriverUid === 'string' ? booking.preferredDriverUid : null;
+  const preferredAssignmentId = preferredUid ? assignmentIdFor(bookingId, preferredUid) : null;
+  const preferredAssignment = preferredAssignmentId
+    ? await db().doc(assignmentPath(bookingId, preferredAssignmentId)).get()
+    : null;
+  const preferredAssignmentData = preferredAssignment?.data() ?? null;
+
+  // Scheduled retries can run while the requested driver's short offer is
+  // still open. Leave that offer alone; otherwise a duplicate invocation could
+  // accidentally bypass the customer's request and broadcast immediately.
+  if (preferredUid && preferredAssignmentData?.status === 'offered') {
+    const expiresAtMs = epochMs(preferredAssignmentData.expiresAtMs);
+    if (expiresAtMs !== null && expiresAtMs > Date.now()) {
+      const existingPreferredOffer: TripOffer = {
+        bookingId,
+        driverUid: preferredUid,
+        driverName: typeof preferredAssignmentData.driverName === 'string' ? preferredAssignmentData.driverName : null,
+        assignmentId: preferredAssignmentId!,
+        offeredAtMs: epochMs(preferredAssignmentData.offeredAtMs) ?? Date.now(),
+        expiresAtMs,
+        attempt: Number(preferredAssignmentData.attempt ?? 1),
+        distanceToPickupMeters: typeof preferredAssignmentData.distanceToPickupMeters === 'number'
+          ? preferredAssignmentData.distanceToPickupMeters
+          : null,
+      };
+      return { bookingId, offered: existingPreferredOffer, offeredCount: 1, skipped: [] };
+    }
+  }
+
+  // An expired, declined or revoked first offer must not loop back to the same
+  // driver. Keep them out of the ordinary fallback pool for this booking.
+  if (preferredUid && preferredAssignment?.exists) offeredAlready.add(preferredUid);
+  const preferredProfile = preferredUid && !preferredAssignment?.exists
+    ? waiting.find((profile) => profile.uid === preferredUid && profile.serviceTypeIds.includes(booking.serviceTypeId as ServiceTypeId))
+    : undefined;
+  const candidatePool = preferredProfile
+    ? [preferredProfile, ...waiting.filter((profile) => profile.uid !== preferredUid)]
+    : preferredUid
+      ? waiting.filter((profile) => profile.uid !== preferredUid)
+      : waiting;
 
   const skipped: Array<{ uid: string; refusal: DispatchRefusal }> = [];
   const created: TripOffer[] = [];
   let bookingStatus = status;
 
-  for (const profile of waiting) {
+  for (const profile of candidatePool) {
     if (offeredAlready.has(profile.uid)) {
       skipped.push({ uid: profile.uid, refusal: 'already_offered' });
       continue;
@@ -235,7 +278,9 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
       driverName: profile.fullName,
       assignmentId: assignmentIdFor(bookingId, profile.uid),
       offeredAtMs: now,
-      expiresAtMs: OFFER_NEVER_EXPIRES_AT_MS,
+      expiresAtMs: profile.uid === preferredUid
+        ? now + PREFERRED_DRIVER_OFFER_WINDOW_MS
+        : OFFER_NEVER_EXPIRES_AT_MS,
       attempt: offeredAlready.size + created.length + 1,
       distanceToPickupMeters: null,
     };
@@ -286,7 +331,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
           declineReason: null,
           distanceToPickupMeters: null,
           etaToPickupMinutes: null,
-          strategy: 'broadcast_dispatch',
+          strategy: profile.uid === preferredUid ? 'preferred_driver_first' : 'broadcast_dispatch',
           assignedByUid: null,
           createdAtMs: existing.exists ? existing.data()?.createdAtMs ?? serverTimestamp() : serverTimestamp(),
           updatedAtMs: serverTimestamp(),
@@ -310,6 +355,28 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
     if (!createdOffer) {
       offeredAlready.add(profile.uid);
       skipped.push({ uid: profile.uid, refusal: 'already_offered' });
+      // Two dispatch triggers can start before either has written the first
+      // offer. If the transaction found the other trigger's live preferred
+      // offer, preserve its head start instead of falling through to broadcast.
+      if (profile.uid === preferredUid) {
+        const current = await db().doc(assignmentPath(bookingId, offer.assignmentId)).get();
+        const currentData = current.data() ?? {};
+        const currentExpiry = epochMs(currentData.expiresAtMs);
+        if (currentData.status === 'offered' && currentExpiry !== null && currentExpiry > Date.now()) {
+          return {
+            bookingId,
+            offered: {
+              ...offer,
+              driverName: typeof currentData.driverName === 'string' ? currentData.driverName : offer.driverName,
+              offeredAtMs: epochMs(currentData.offeredAtMs) ?? offer.offeredAtMs,
+              expiresAtMs: currentExpiry,
+              attempt: Number(currentData.attempt ?? offer.attempt),
+            },
+            offeredCount: 1,
+            skipped,
+          };
+        }
+      }
       continue;
     }
 
@@ -328,7 +395,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
         payload: {
           assignmentId: offer.assignmentId,
           attempt: offer.attempt,
-          strategy: 'broadcast_dispatch',
+          strategy: profile.uid === preferredUid ? 'preferred_driver_first' : 'broadcast_dispatch',
           distanceToPickupMeters: null,
         },
     });
@@ -346,11 +413,14 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
       type: 'assignment_offer',
       title: `Trip ${String(booking.reference ?? bookingId)} is yours to take`,
       body:
-        `${pickup} to ${drop}. The fare is priced at ${
+        (profile.uid === preferredUid
+          ? `A customer chose you as their preferred driver. Accept or decline within 1 minute. ${pickup} to ${drop}. The fare is priced at `
+          : `${pickup} to ${drop}. The fare is priced at `) + `${
           typeof estimate?.totalPaise === 'number' ? formatINR(estimate.totalPaise) : 'the quoted rate'
         } before the meter. ` +
-        'This offer stays open until a driver accepts or declines it. The first driver to accept gets the trip. ' +
-        "declining sends it back to be offered again, it does not cancel the customer's trip.",
+        (profile.uid === preferredUid
+          ? 'If you do not accept, the trip will be offered to other eligible drivers.'
+          : 'This offer stays open until a driver accepts or declines it. The first driver to accept gets the trip. declining sends it back to be offered again, it does not cancel the customer\'s trip.'),
       route: '/',
       bookingId,
       data: {
@@ -374,6 +444,11 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
       distanceToPickupMeters: null,
       expiresAtMs: offer.expiresAtMs,
     });
+
+    // Do not fan out while a requested previous driver has a live head start.
+    if (profile.uid === preferredUid) {
+      return { bookingId, offered: offer, offeredCount: 1, skipped };
+    }
   }
 
   if (created.length) {

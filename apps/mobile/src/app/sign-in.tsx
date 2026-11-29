@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Redirect, router } from 'expo-router';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { indiaPhoneSchema } from '@drivx/domain';
 import { Button, Card, Field, Screen, Text, useTheme } from '@drivx/ui';
 import { useSession } from '../features/auth/AuthProvider';
@@ -50,6 +50,14 @@ function shouldApplyOtpCooldown(error: unknown): boolean {
   return code === 'auth/too-many-requests' || message.includes('error code:39') || message.includes('error code: 39');
 }
 
+function isExpiredOtpSession(error: unknown): boolean {
+  const value = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof value?.code === 'string' ? value.code.toLowerCase() : '';
+  const message = typeof value?.message === 'string' ? value.message.toLowerCase() : '';
+  return ['auth/code-expired', 'auth/session-expired', 'auth/invalid-verification-id'].includes(code) ||
+    message.includes('session-expired') || message.includes('code-expired');
+}
+
 export default function SignIn() {
   const theme = useTheme();
   const { refresh, status } = useSession();
@@ -67,8 +75,8 @@ export default function SignIn() {
     return () => clearTimeout(timer);
   }, [otpWaitSeconds]);
 
-  const { handleSubmit, watch, setValue } = useForm<PhoneForm>({ defaultValues: { phone: '' } });
-  const phone = watch('phone');
+  const { control, setValue } = useForm<PhoneForm>({ defaultValues: { phone: '' } });
+  const phone = useWatch({ control, name: 'phone' });
 
   const emulatorMode = firebase().env.useEmulators;
   const combinedApp = isCombinedApp;
@@ -113,7 +121,7 @@ export default function SignIn() {
     }
   };
 
-  const onSubmitPhone = handleSubmit(async () => {
+  const onSubmitPhone = async () => {
     const parsed = indiaPhoneSchema.safeParse(phone);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Check the mobile number.');
@@ -121,7 +129,7 @@ export default function SignIn() {
     }
     if (otpWaitSeconds > 0) return;
     await requestOtp(parsed.data);
-  });
+  };
 
   const onResendCode = async () => {
     const parsed = indiaPhoneSchema.safeParse(phone);
@@ -143,7 +151,13 @@ export default function SignIn() {
       await refresh();
     } catch (err) {
       const message = phoneAuthErrorMessage(err);
-      if (/expired/i.test(message)) setCode('');
+      if (isExpiredOtpSession(err)) {
+        // Do not leave an expired verification ID active; the next attempt
+        // starts a fresh Firebase session instead of resubmitting a dead code.
+        setCode('');
+        setSession(null);
+        setStep('phone');
+      }
       if (shouldApplyOtpCooldown(err)) setOtpWaitSeconds(60);
       setError(message);
     } finally {

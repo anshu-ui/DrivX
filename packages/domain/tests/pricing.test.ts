@@ -517,6 +517,14 @@ describe('GST and the floor', () => {
     expect(itemOf(breakdown, 'waiting').detail).toBe('20 min beyond 10 free × ₹15/min');
     expect(keys(computeFare(quote({ rule, waitingMinutes: 10 })))).not.toContain('waiting');
   });
+
+  it('charges ₹6 plus GST for 13 pickup-wait minutes at ₹2/min after 10 free', () => {
+    const rule = slabRule({ includedWaitMinutes: 10, waitChargePerMinutePaise: 200 });
+    const breakdown = computeFare(quote({ rule, waitingMinutes: 13 }));
+    expect(itemOf(breakdown, 'waiting').amountPaise).toBe(600);
+    expect(breakdown.taxPaise).toBe(Math.round(breakdown.subtotalPaise * 0.05));
+    expect(breakdown.totalPaise).toBe(breakdown.subtotalPaise + breakdown.taxPaise);
+  });
 });
 
 describe('refusals', () => {

@@ -85,6 +85,7 @@ export function useCreateBooking() {
       redeemMilesPoints?: number;
       customerTaxDetails?: { businessName: string; gstin: string };
       whatsappUpdatesOptIn?: boolean;
+      preferredDriverBookingId?: string;
     }) => {
       const payload: CreateBookingInput = {
         ...input,

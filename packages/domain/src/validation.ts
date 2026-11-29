@@ -201,6 +201,8 @@ export const createBookingInputSchema = quoteFields
     }).optional(),
     /** Explicit opt-in to WhatsApp booking confirmation and service updates. */
     whatsappUpdatesOptIn: z.boolean().optional(),
+    /** A completed booking used to request its driver first; the server verifies ownership and completion. */
+    preferredDriverBookingId: z.string().trim().regex(/^[A-Za-z0-9_-]{1,128}$/, 'Choose a valid previous booking').optional(),
     /** Optional reward selections. Values are requests only; the backend recomputes them. */
     couponCode: z.string().trim().max(24).nullish().transform((v) => v || undefined),
     redeemWalletPaise: z.number().int().min(0).max(10_000_000).default(0),

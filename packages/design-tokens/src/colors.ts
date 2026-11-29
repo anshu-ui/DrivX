@@ -30,9 +30,9 @@ export const palette = {
   /** Soft navy ground for selected chips, positive badges and quiet fills. */
   brandTint: '#EEF2FF',
   brandTintDeep: '#E0E7FF',
-  /** Deep navy blue — headings, active pills, the brand surface. */
-  ink: '#0F2A5A',
-  inkDeep: '#091A39',
+  /** Slate ink — headings and structural surfaces; deeper step for pressed neutral actions. */
+  ink: '#0F172A',
+  inkDeep: '#020617',
   /** Page ground. */
   ground: '#F8FAFC',
   white: '#FFFFFF',

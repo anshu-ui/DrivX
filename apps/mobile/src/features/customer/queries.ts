@@ -17,11 +17,14 @@ import {
   SUBCOLLECTIONS,
   type AssignedDriverCard,
   type BookingStatus,
+  type CarType,
   type FareBreakdown,
   type Place,
+  type ServiceTypeId,
   type SupportTicketStatus,
   type TripDirection,
   type TripEventType,
+  type Transmission,
 } from '@drivx/domain';
 import { toEpochMs } from '@drivx/firebase-client';
 import { useSession } from '../auth/AuthProvider';
@@ -42,9 +45,21 @@ export type BookingView = {
   reference: string;
   status: BookingStatus;
   paymentStatus: string;
-  serviceTypeId: string | null;
+  serviceTypeId: ServiceTypeId | null;
+  packageTierId: string | null;
+  customerPreferences: {
+    transmission: Transmission | null;
+    carType: CarType | null;
+    vehicleDescription: string | null;
+  } | null;
+  preferredDriverName: string | null;
   createdAtMs: number | null;
   scheduledForMs: number | null;
+  arrivalConfirmedAtMs: number | null;
+  waitingStartedAtMs: number | null;
+  pickupWaitingMinutes: number | null;
+  pickupWaitFreeMinutes: number;
+  pickupWaitRatePaise: number;
   pickup: Place | null;
   destination: Place | null;
   routePolyline: string | null;
@@ -118,6 +133,7 @@ export type TripSummaryView = {
   actualDistanceMeters: number | null;
   quotedDistanceMeters: number | null;
   durationSeconds: number | null;
+  waitingMinutes: number | null;
   startOdometerKm: number | null;
   endOdometerKm: number | null;
   startedAtMs: number | null;
@@ -249,16 +265,41 @@ export function driverOf(value: unknown): AssignedDriverCard | null {
 
 function bookingView(snap: QueryDocumentSnapshot): BookingView {
   const data = snap.data() as Record<string, unknown>;
+  const pricingSnapshot = data.pricingRuleSnapshot && typeof data.pricingRuleSnapshot === 'object'
+    ? data.pricingRuleSnapshot as Record<string, unknown>
+    : {};
   const eta = data.driverEnRouteEta as { minutes?: number; distanceMeters?: number; routePolyline?: unknown } | undefined;
   const cancellation = (data.cancellation ?? {}) as Record<string, unknown>;
+  const preferences = data.customerPreferences && typeof data.customerPreferences === 'object'
+    ? data.customerPreferences as Record<string, unknown>
+    : null;
+  const estimate = fareOf(data.estimate);
   return {
     id: snap.id,
     reference: text(data.reference) ?? snap.id,
     status: (text(data.status) ?? 'unknown') as BookingStatus,
     paymentStatus: text(data.paymentStatus) ?? 'unknown',
-    serviceTypeId: text(data.serviceTypeId),
+    serviceTypeId: ['chauffeur_own_car', 'chauffeur_hourly', 'chauffeur_outstation', 'cab_standard', 'cab_premium'].includes(String(data.serviceTypeId))
+      ? data.serviceTypeId as ServiceTypeId
+      : null,
+    packageTierId: estimate?.packageTierId ?? null,
+    customerPreferences: preferences ? {
+      transmission: preferences.transmission === 'automatic' || preferences.transmission === 'manual' || preferences.transmission === 'either'
+        ? preferences.transmission
+        : null,
+      carType: ['hatchback', 'sedan', 'suv', 'luxury', 'ev', 'either'].includes(String(preferences.carType))
+        ? preferences.carType as CarType
+        : null,
+      vehicleDescription: text(preferences.vehicleDescription),
+    } : null,
+    preferredDriverName: text(data.preferredDriverName),
     createdAtMs: toEpochMs(data.createdAtMs),
     scheduledForMs: toEpochMs(data.scheduledForMs),
+    arrivalConfirmedAtMs: toEpochMs(data.arrivalConfirmedAtMs),
+    waitingStartedAtMs: toEpochMs(data.waitingStartedAtMs),
+    pickupWaitingMinutes: typeof data.pickupWaitingMinutes === 'number' ? data.pickupWaitingMinutes : null,
+    pickupWaitFreeMinutes: Number.isFinite(Number(pricingSnapshot.includedWaitMinutes)) ? Number(pricingSnapshot.includedWaitMinutes) : 10,
+    pickupWaitRatePaise: Number.isFinite(Number(pricingSnapshot.waitChargePerMinutePaise)) ? Number(pricingSnapshot.waitChargePerMinutePaise) : 200,
     pickup: placeOf(data.pickup),
     destination: placeOf(data.destination),
     routePolyline: typeof data.routePolyline === 'string' ? data.routePolyline : null,
@@ -271,7 +312,7 @@ function bookingView(snap: QueryDocumentSnapshot): BookingView {
       data.tripDirection === 'round_trip' || data.tripDirection === 'one_way'
         ? data.tripDirection
         : null,
-    estimate: fareOf(data.estimate),
+    estimate,
     runningFare: fareOf(data.runningFare),
     finalFare: fareOf(data.finalFare),
     startOdometerKm: typeof data.startOdometerKm === 'number' ? data.startOdometerKm : null,
@@ -397,6 +438,7 @@ export function useBookingDetail(bookingId: string | undefined) {
               quotedDistanceMeters:
                 typeof data.quotedDistanceMeters === 'number' ? data.quotedDistanceMeters : null,
               durationSeconds: typeof data.durationSeconds === 'number' ? data.durationSeconds : null,
+              waitingMinutes: typeof data.waitingMinutes === 'number' ? data.waitingMinutes : null,
               startOdometerKm: typeof data.startOdometerKm === 'number' ? data.startOdometerKm : null,
               endOdometerKm: typeof data.endOdometerKm === 'number' ? data.endOdometerKm : null,
               startedAtMs: toEpochMs(data.startedAtMs),

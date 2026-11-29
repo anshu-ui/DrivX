@@ -7,7 +7,7 @@
  * with their input contract and fail with `unimplemented` rather than pretending.
  */
 export { bookingOptions, cancelBooking, createBooking, dispatchNewBooking, previewCoupon, quoteFare, registerDeviceToken, unregisterDeviceToken } from './functions/bookings';
-export { notifyBookingCreated, notifyBookingStateChanged, notifyDriverDueCreated, notifyDriverDueSettled, notifyDriverVerification } from './functions/activityNotifications';
+export { notifyBookingCreated, notifyBookingStateChanged, notifyDriverDueCreated, notifyDriverDueSettled, notifyDriverVerification, retryWhatsAppTripUpdatesOnSchedule } from './functions/activityNotifications';
 export { deliverNotificationPush } from './functions/pushNotifications';
 export { getDriverEarningsSummary } from './functions/driverEarnings';
 export { closeIdleWhatsAppSupportTickets, notifySupportTicketCreated, notifySupportTicketMessage, notifySupportTicketStatusChanged } from './functions/supportTickets';

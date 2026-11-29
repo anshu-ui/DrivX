@@ -17,8 +17,10 @@
  *      onto the booking, where the customer can read it and nobody else can.
  *   2. Only the customer is handed the codes, both are minted once against the
  *      booking id, and no client can read `otpCodes`.
- *   3. A wrong start code is refused, counted, and changes nothing on the trip.
- *   4. The right code opens the trip at the reported reading and switches the
+ *   3. A driver must confirm arrival; a wrong start code is then refused and
+ *      counted without changing the trip.
+ *   4. The right code opens the trip at the reported reading, includes pickup
+ *      waiting and switches the
  *      Realtime Database tracking gate on for that booking only.
  *   5. `recordOdometer` posts a running fare the server computed, moves the trip
  *      to `in_progress`, and refuses a reading that runs backwards.
@@ -171,7 +173,7 @@ const { computeFare } = await import('../packages/domain/src/pricing.ts');
 const snapshotHash = (canonical) => `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 
 /** The breakdown the engine should produce for a given dial run. */
-function expectedFare(rule, runKilometres, kind, tripStartMs, quotedMeters) {
+function expectedFare(rule, runKilometres, kind, tripStartMs, quotedMeters, waitingMinutes = 0) {
   return computeFare({
     rule,
     zoneId: rule.zoneId,
@@ -180,7 +182,7 @@ function expectedFare(rule, runKilometres, kind, tripStartMs, quotedMeters) {
     // callable must still be pricing at.
     quotedDistanceMeters: quotedMeters,
     durationSeconds: 0,
-    waitingMinutes: 0,
+    waitingMinutes,
     localStartHour: localStartHour(tripStartMs, rule.zoneId),
     surgeMultiplier: 1,
     packageTierId: null,
@@ -320,6 +322,18 @@ async function bookAndAssign(customer, driver) {
   return { bookingId, quote: made.data };
 }
 
+async function markDriverHere(driver, bookingId) {
+  const now = Date.now();
+  await rtdb.ref(`driverLocations/${driver.uid}`).set({
+    lat: PICKUP.location.lat,
+    lng: PICKUP.location.lng,
+    accuracyMeters: 5,
+    fixTimeMs: now,
+    receivedAtMs: now,
+  });
+  return callable(driver, 'confirmArrival', { bookingId });
+}
+
 const customer = await session('loop-customer', CUSTOMER_EMAIL);
 
 try {
@@ -339,8 +353,9 @@ try {
   check('the booking was priced server-side', typeof bookingId === 'string' && quote.breakdown.totalPaise > 0,
     `${quote.reference} at ${money(quote.breakdown.totalPaise)} for ${(quote.distanceMeters / 1000).toFixed(1)} km`);
   check('on a distance-slab chart, so the bill moves with the dial',
-    rule.pricingModel === 'distance_slab' && rule.perMinutePaise === 0,
-    `${rule.pricingModel}, ${rule.perMinutePaise} paise per minute`);
+    rule.pricingModel === 'distance_slab' && rule.perMinutePaise === 0 &&
+      rule.includedWaitMinutes === 10 && rule.waitChargePerMinutePaise === 200,
+    `${rule.pricingModel}; ${rule.includedWaitMinutes} free wait min, then ${rule.waitChargePerMinutePaise} paise/min`);
 
   const booked = (await readBooking(bookingId)).data;
   check('and leaves all three odometer fields empty rather than at zero',
@@ -371,8 +386,8 @@ try {
   const cardKeys = Object.keys(card ?? {}).sort().join(',');
   check('and nothing the customer has no business with — no document numbers, dues or home address',
     cardKeys === [
-      'driverId', 'fullName', 'languages', 'lifetimeTrips', 'phoneE164', 'photoPath', 'publishedAtMs',
-      'ratingAverage', 'ratingCount', 'uid', 'vehicle',
+      'driverId', 'fullName', 'languages', 'lateArrivalCount', 'lifetimeTrips', 'onTimeArrivalCount',
+      'onTimeArrivalRate', 'phoneE164', 'photoPath', 'publishedAtMs', 'ratingAverage', 'ratingCount', 'uid', 'vehicle',
     ].sort().join(','),
     cardKeys);
   check('with the photo path left empty while none is on file, so the card falls back to initials',
@@ -446,6 +461,34 @@ try {
 
   console.log('\n3. The start code, and the dial that opens the trip');
 
+  const prematureStart = await callFailure(callable(driver, 'verifyTripOtp', {
+    bookingId, code: startCode, odometerKm: DIAL_OPEN,
+  }));
+  check('the start code cannot open a trip before driver arrival is recorded',
+    prematureStart.code === 'failed-precondition', `${prematureStart.code}: ${prematureStart.message.slice(0, 90)}`);
+  check('that premature attempt does not consume the customer’s start code',
+    (await db.doc(`otpCodes/${bookingId}_trip_start`).get()).data()?.consumedAtMs == null,
+    'start code remains available');
+
+  const arrived = await markDriverHere(driver, bookingId);
+  const arrivedBooking = (await readBooking(bookingId)).data;
+  check('the server records the driver at pickup before starting the trip',
+    arrived.data.status === 'driver_arrived' && arrivedBooking.status === 'driver_arrived' &&
+      Math.abs(Number(arrivedBooking.arrivalConfirmedAtMs) - Date.now()) < 10_000,
+    `status=${arrivedBooking.status}, arrival=${arrivedBooking.arrivalConfirmedAtMs}`);
+  const arrivedMessage = await waitForDoc(`users/${customer.uid}/notifications/booking_driver_arrived_${bookingId}_3`);
+  check('the customer receives an in-app arrival alert with free-wait terms',
+    arrivedMessage?.type === 'driver_arrived' && /10 free minutes/.test(String(arrivedMessage.body)) && /₹2/.test(String(arrivedMessage.body)),
+    `${arrivedMessage?.title ?? 'no arrival alert'} · ${arrivedMessage?.body ?? ''}`);
+
+  // Simulate thirteen minutes at pickup without keeping the integration run
+  // open. At OTP time the backend rounds to 13 started minutes: 10 free + 3 paid.
+  const simulatedArrival = Date.now() - 12 * 60_000 - 30_000;
+  await db.doc(`bookings/${bookingId}`).update({
+    arrivalConfirmedAtMs: simulatedArrival,
+    waitingStartedAtMs: simulatedArrival,
+  });
+
   const wrongCode = String((Number(startCode) + 1) % 1_000_000).padStart(6, '0');
   const refused = await callFailure(
     callable(driver, 'verifyTripOtp', { bookingId, code: wrongCode, odometerKm: DIAL_OPEN }),
@@ -454,7 +497,7 @@ try {
   check('and the refusal says how many tries are left', /left before it locks/.test(refused.message), refused.message.slice(0, 110));
   const afterWrong = (await readBooking(bookingId)).data;
   check('while the trip stays exactly where it was — no reading, no status, no gate',
-    afterWrong.status === 'assigned' && afterWrong.startOdometerKm === null &&
+    afterWrong.status === 'driver_arrived' && afterWrong.startOdometerKm === null &&
       (await rtdb.ref(`authz/${bookingId}`).get()).exists() === false,
     `${afterWrong.status}`);
   const codeDoc = (await db.doc(`otpCodes/${bookingId}_trip_start`).get()).data() ?? {};
@@ -482,6 +525,9 @@ try {
     started.data.status === 'trip_started' && started.data.startOdometerKm === DIAL_OPEN,
     `${started.data.status} at ${started.data.startOdometerKm} km`);
   const openDoc = (await readBooking(bookingId)).data;
+  check('13 minutes at pickup capture 10 free and 3 chargeable minutes',
+    openDoc.pickupWaitingMinutes === 13 && openDoc.runningFare.items.find((item) => item.key === 'waiting')?.amountPaise === 600,
+    `${openDoc.pickupWaitingMinutes} minutes · ${money(openDoc.runningFare.items.find((item) => item.key === 'waiting')?.amountPaise ?? 0)}`);
   check('which writes both the opening and the current dial',
     openDoc.startOdometerKm === DIAL_OPEN && openDoc.currentOdometerKm === DIAL_OPEN,
     `${openDoc.startOdometerKm}/${openDoc.currentOdometerKm}`);
@@ -504,7 +550,7 @@ try {
     backwards.message.slice(0, 110));
 
   const posted = await callable(driver, 'recordOdometer', { bookingId, odometerKm: DIAL_RUNNING });
-  const expectedRunning = expectedFare(rule, DIAL_RUNNING - DIAL_OPEN, 'estimate', openDoc.tripStartedAtMs, quote.distanceMeters);
+  const expectedRunning = expectedFare(rule, DIAL_RUNNING - DIAL_OPEN, 'estimate', openDoc.tripStartedAtMs, quote.distanceMeters, 13);
   check('posting the dial twelve kilometres on moves the trip to in_progress',
     posted.data.status === 'in_progress' && posted.data.runMetres === 12_000,
     `${posted.data.status}, ${(posted.data.runMetres ?? 0) / 1000} km run`);
@@ -515,31 +561,27 @@ try {
       `(${posted.data.runningFare.items?.map((i) => `${i.key}:${i.amountPaise}`).join(', ')})`);
   // The owner's rule: the price shown for the mapped route is what is paid, and
   // the car running *inside* the band that price covers adds nothing.
-  check('and while the dial is inside the priced band, not one paisa more than the quote',
-    posted.data.runningFare.totalPaise === quote.breakdown.totalPaise &&
-      posted.data.runningFare.items.length === quote.breakdown.items.length,
+  check('and the original slab stays fixed while additional route distance uses the same per-km rate',
+    posted.data.runningFare.totalPaise === expectedRunning.totalPaise &&
+      posted.data.runningFare.items.find((item) => item.key === 'waiting')?.amountPaise === 600,
     `quoted ${money(quote.breakdown.totalPaise)} at ${(quote.distanceMeters / 1000).toFixed(1)} km, ` +
-      `running ${money(posted.data.runningFare.totalPaise)} at 12 km`);
+      `running ${money(posted.data.runningFare.totalPaise)} at 12 km with the ₹6 wait line`);
   // A further posting eight kilometres down the road has to show more money, as
   // extra kilometres at the chart's own rate — never a jump to a higher slab.
   const accrued = await callable(driver, 'recordOdometer', { bookingId, odometerKm: DIAL_RUNNING + 8 });
-  const expectedAccrued = expectedFare(rule, DIAL_RUNNING + 8 - DIAL_OPEN, 'estimate', openDoc.tripStartedAtMs, quote.distanceMeters);
+  const expectedAccrued = expectedFare(rule, DIAL_RUNNING + 8 - DIAL_OPEN, 'estimate', openDoc.tripStartedAtMs, quote.distanceMeters, 13);
   // The ceiling of the band the quote was priced in, read off the same chart.
-  const pricedUpToKm =
-    [...rule.slabs]
-      .sort((a, b) => a.upToKilometers - b.upToKilometers)
-      .find((s) => quote.distanceMeters <= s.upToKilometers * 1000)?.upToKilometers ??
-    Math.max(...rule.slabs.map((s) => s.upToKilometers));
-  const expectedExtraPaise = Math.round(Math.max(0, 20 - pricedUpToKm) * rule.slabOverflowPerKmPaise);
+  const quoteKm = Number((quote.distanceMeters / 1000).toFixed(1));
+  const expectedExtraPaise = Math.round(Math.max(0, 20 - quoteKm) * rule.slabOverflowPerKmPaise);
   const accruedItems = accrued.data.runningFare.items ?? [];
-  check('and the kilometres past that band are billed per kilometre, not by moving the trip onto a bigger slab',
+  check('and the kilometres beyond the quoted route are billed at the published per-km rate without changing slabs',
     accrued.data.runningFare.totalPaise === expectedAccrued.totalPaise &&
       accrued.data.runningFare.totalPaise > posted.data.runningFare.totalPaise &&
       accruedItems.find((i) => i.key === 'slab_fare')?.amountPaise ===
         quote.breakdown.items.find((i) => i.key === 'slab_fare')?.amountPaise &&
       accruedItems.find((i) => i.key === 'distance')?.amountPaise === expectedExtraPaise,
     `${money(posted.data.runningFare.totalPaise)} at 12 km → ${money(accrued.data.runningFare.totalPaise)} at 20 km, ` +
-      `with ${money(expectedExtraPaise)} for the km past ${pricedUpToKm} at ₹${rule.slabOverflowPerKmPaise / 100}/km`);
+      `with ${money(expectedExtraPaise)} for ${Math.max(0, 20 - quoteKm).toFixed(1)} km beyond the quote at ₹${rule.slabOverflowPerKmPaise / 100}/km`);
   const meterDoc = (await readBooking(bookingId)).data;
   const asCustomer = await fs.getDoc(fs.doc(customer.firestore, 'bookings', bookingId));
   check('and both apps read the same number off the booking',
@@ -577,6 +619,7 @@ try {
   console.log('\n5. A code belongs to one trip and one stage of it');
 
   const { bookingId: other } = await bookAndAssign(customer, driver);
+  await markDriverHere(driver, other);
   const otherCodes = await callable(customer, 'tripCodes', { bookingId: other });
   check('the next booking gets its own pair of digits, not this trip’s',
     otherCodes.data.start !== startCode && otherCodes.data.end !== endCode,
@@ -614,7 +657,7 @@ try {
     code: endCode,
     odometerKm: DIAL_CLOSED,
   });
-  const expectedFinal = expectedFare(rule, DIAL_CLOSED - DIAL_OPEN, 'final', untouched.tripStartedAtMs, quote.distanceMeters);
+  const expectedFinal = expectedFare(rule, DIAL_CLOSED - DIAL_OPEN, 'final', untouched.tripStartedAtMs, quote.distanceMeters, 13);
   check('the closing reading prices the receipt off 35 km',
     closed.data.status === 'completed' && closed.data.actualDistanceMeters === 35_000,
     `${closed.data.status}, ${(closed.data.actualDistanceMeters ?? 0) / 1000} km`);
@@ -637,6 +680,11 @@ try {
       receiptItems.reduce((sum, item) => sum + item.amountPaise, 0) === closed.data.finalFare.subtotalPaise &&
       closed.data.finalFare.totalPaise === closed.data.finalFare.subtotalPaise + closed.data.finalFare.taxPaise,
     receiptItems.map((i) => `${i.label} ${money(i.amountPaise)}`).join(' + '));
+  check('with waiting as a separate ₹6 line and GST on top of the taxable fare',
+    receiptItems.find((item) => item.key === 'waiting')?.amountPaise === 600 &&
+      closed.data.finalFare.totalPaise === closed.data.finalFare.subtotalPaise + closed.data.finalFare.taxPaise &&
+      closed.data.finalFare.taxPaise === Math.round(closed.data.finalFare.subtotalPaise * 0.05),
+    `waiting ${money(receiptItems.find((item) => item.key === 'waiting')?.amountPaise ?? 0)} · GST ${money(closed.data.finalFare.taxPaise)}`);
 
   const summary = (await db.doc(`tripSummaries/${bookingId}`).get()).data() ?? null;
   check('and the accounting row says plainly that it was priced from the dial',
@@ -666,8 +714,8 @@ try {
   const due = await waitForDue(driver.uid, dueId);
   check('one commission row appears for the trip that was just billed', due !== null, dueId);
   check('for exactly the amount the completion response named',
-    due?.totalPaise === closed.data.commissionPaise,
-    `ledger ${money(due?.totalPaise ?? 0)} vs screen ${money(closed.data.commissionPaise ?? 0)}`);
+    due?.totalPaise === closed.data.remittancePaise,
+    `ledger ${money(due?.totalPaise ?? 0)} vs response ${money(closed.data.remittancePaise ?? 0)}`);
   // This chart carries no platform-fee line, so the base the office takes its
   // cut of is the whole subtotal — and none of the customer's GST.
   const feeLines = (expectedFinal.items ?? [])
@@ -676,8 +724,11 @@ try {
   check('which is the office’s cut of the fare before its GST, and unpaid until it is collected',
     due?.kind === 'commission' && due?.status === 'unpaid' &&
       due?.commissionablePaise === expectedFinal.subtotalPaise - feeLines &&
-      due?.basePaise === closed.data.commissionPaise - (due?.gstPaise ?? 0),
-    `base ${money(due?.basePaise ?? 0)} + GST ${money(due?.gstPaise ?? 0)} on ${money(expectedFinal.subtotalPaise)}`);
+      due?.totalPaise === (due?.basePaise ?? 0) + (due?.gstPaise ?? 0) +
+        (due?.fareTaxPaise ?? 0) + (due?.tdsPaise ?? 0) &&
+      due?.fareTaxPaise === expectedFinal.taxPaise,
+    `commission ${money(due?.basePaise ?? 0)} + commission GST ${money(due?.gstPaise ?? 0)} + ` +
+      `fare GST ${money(due?.fareTaxPaise ?? 0)} on ${money(expectedFinal.subtotalPaise)}`);
 
   // The driver's Earnings card splits the trip using the booking's own commission
   // block, not the ledger row, so the two have to say the same thing. Before the
