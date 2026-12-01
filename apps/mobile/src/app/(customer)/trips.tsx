@@ -259,7 +259,7 @@ export default function CustomerTrips() {
           <Card tone="brand" style={{ gap: theme.spacing.md }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: theme.spacing.sm }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, flex: 1 }}>
-                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#B8F3D0' }} />
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#2563EB' }} />
                 <Text variant="label" tone="onBrand" numberOfLines={1}>{statusLabel(live.status)}</Text>
               </View>
               <Tag label={live.reference} tone="onBrand" />

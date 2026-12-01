@@ -706,35 +706,34 @@ export default function CustomerHome() {
             <Text variant="heading" tone="brand" style={{ flexShrink: 1, marginRight: theme.spacing.sm }}>Where do you want to go?</Text>
             {service ? <Tag label={service.driversOnline > 0 ? `${service.driversOnline} NEARBY` : 'LIVE AVAILABILITY'} tone={service.driversOnline > 0 ? 'success' : 'neutral'} /> : null}
           </View>
-          <View style={{ height: wide ? 390 : 350, borderRadius: theme.radius.xl, overflow: 'hidden', position: 'relative', borderWidth: 1, borderColor: theme.colors.border }}>
-            <TripMapPanel pickup={pickup} destination={destination} title={pickup && destination ? 'Your route' : 'Gurugram map'} height={wide ? 390 : 350} compact />
-            <View style={{ position: 'absolute', top: 12, left: 12, right: 12, gap: 8 }}>
-              {([
-                ['pickup', pickupName, 'Pickup'],
-                ['dropoff', destinationName, 'Where to?'],
-              ] as const).map(([end, value, fallback]) => (
-                <Pressable
-                  key={end}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${end === 'pickup' ? 'Set pickup' : 'Set destination'}: ${value}`}
-                  disabled={end === 'dropoff' && tripDirection === 'round_trip'}
-                  onPress={() => setPicking(end)}
-                  style={({ pressed }) => ({
-                    minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10,
-                    borderRadius: theme.radius.md, paddingHorizontal: 14,
-                    backgroundColor: theme.colors.surface, opacity: pressed ? 0.82 : 0.97,
-                    borderWidth: 1, borderColor: theme.colors.border,
-                    shadowColor: '#111113', shadowOpacity: 0.14, shadowRadius: 8, elevation: 3,
-                  })}
-                >
-                  <Marker kind={end} />
-                  <Text variant="bodyStrong" numberOfLines={1} style={{ flex: 1 }}>{value === 'Choose pickup' || value === 'Choose drop-off' ? fallback : value}</Text>
-                  {end === 'dropoff' && tripDirection === 'round_trip'
-                    ? <Ionicons name="return-down-back-outline" size={18} color={theme.colors.textBrand} />
-                    : <Ionicons name="search-outline" size={18} color={theme.colors.textBrand} />}
-                </Pressable>
-              ))}
-            </View>
+          <View style={{ gap: theme.spacing.xs }}>
+            {([
+              ['pickup', pickupName, 'Pickup'],
+              ['dropoff', destinationName, 'Where to?'],
+            ] as const).map(([end, value, fallback]) => (
+              <Pressable
+                key={end}
+                accessibilityRole="button"
+                accessibilityLabel={`${end === 'pickup' ? 'Set pickup' : 'Set destination'}: ${value}`}
+                disabled={end === 'dropoff' && tripDirection === 'round_trip'}
+                onPress={() => setPicking(end)}
+                style={({ pressed }) => ({
+                  minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10,
+                  borderRadius: theme.radius.md, paddingHorizontal: 14,
+                  backgroundColor: theme.colors.surface, opacity: pressed ? 0.82 : 1,
+                  borderWidth: 1, borderColor: theme.colors.border,
+                })}
+              >
+                <Marker kind={end} />
+                <Text variant="bodyStrong" numberOfLines={1} style={{ flex: 1 }}>{value === 'Choose pickup' || value === 'Choose drop-off' ? fallback : value}</Text>
+                {end === 'dropoff' && tripDirection === 'round_trip'
+                  ? <Ionicons name="return-down-back-outline" size={18} color={theme.colors.textBrand} />
+                  : <Ionicons name="search-outline" size={18} color={theme.colors.textBrand} />}
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ height: wide ? 360 : 250, borderRadius: theme.radius.xl, overflow: 'hidden', position: 'relative', borderWidth: 1, borderColor: theme.colors.border }}>
+            <TripMapPanel pickup={pickup} destination={destination} title={pickup && destination ? 'Your route' : 'Gurugram map'} height={wide ? 360 : 250} compact />
             {pickup && destination ? (
               <View style={{ position: 'absolute', right: 12, bottom: 12, backgroundColor: theme.colors.surface, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderColor: theme.colors.border }}>
                 <Text variant="caption" tone="brand">Route ready · live fare below</Text>
