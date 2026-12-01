@@ -51,10 +51,12 @@ const appTheme = appSurface === 'admin' ? theme : mobileTheme;
  * normal way to move between them, so the stack is rebuilt instead of patched.
  */
 function RootStack() {
-  const { status, user, surface, needsProfile, signOut } = useSession();
+  const { status, user, surface, surfaces, needsProfile, signOut } = useSession();
   const pathname = usePathname();
   const notificationSurface = surface ?? appSurface ?? 'customer';
-  usePushRegistrationSync(status === 'signed_in' ? user : null, notificationSurface);
+  const canUseSurface = surfaces.includes(surface);
+  const notificationUser = status === 'signed_in' && canUseSurface ? user : null;
+  usePushRegistrationSync(notificationUser, notificationSurface);
   const stackKey = status === 'signed_in' ? `${user?.uid ?? 'anon'}:${surface}` : 'guest';
 
   useEffect(() => {
@@ -78,7 +80,7 @@ function RootStack() {
     </Stack>
   );
 
-  if (status === 'signed_in' && user && !needsProfile) {
+  if (status === 'signed_in' && user && canUseSurface && !needsProfile) {
     return <PushPermissionGate user={user} surface={notificationSurface} onSignOut={signOut}>{stack}</PushPermissionGate>;
   }
   return stack;

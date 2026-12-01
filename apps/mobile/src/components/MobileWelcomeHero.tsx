@@ -73,7 +73,7 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
           overflow: 'hidden',
           minHeight: 174,
           borderRadius: 23,
-          backgroundColor: theme.colors.primary,
+          backgroundColor: theme.colors.surfaceBrand,
           padding: theme.spacing.md,
           justifyContent: 'space-between',
         }}
@@ -100,7 +100,7 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
           <View style={{ width: 12, alignItems: 'center', alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: 3 }}>
             <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: 'rgba(255,255,255,0.7)', zIndex: 1 }} />
             <View style={{ position: 'absolute', top: 10, bottom: 10, left: 5, width: 2, backgroundColor: 'rgba(255,255,255,0.45)' }} />
-            <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: 'rgba(255,255,255,0.7)', zIndex: 1 }} />
+            <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: theme.colors.primary, borderWidth: 2, borderColor: 'rgba(255,255,255,0.7)', zIndex: 1 }} />
           </View>
           <View style={{ flex: 1, gap: 5 }}>
             <Text variant="heading" tone="onBrand" style={{ fontSize: 19 }}>

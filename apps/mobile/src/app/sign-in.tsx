@@ -68,6 +68,7 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [otpWaitSeconds, setOtpWaitSeconds] = useState(0);
   const busyRef = useRef(false);
+  const activeSessionRef = useRef<PhoneSession | null>(null);
 
   useEffect(() => {
     if (otpWaitSeconds <= 0) return undefined;
@@ -88,20 +89,33 @@ export default function SignIn() {
   // same verification id be submitted twice, which Auth refuses.
   if (status === 'signed_in') return <Redirect href="/" />;
 
-  const requestOtp = async (e164: string) => {
+  const requestOtp = async (e164: string, forceResend = false) => {
     if (busyRef.current || otpWaitSeconds > 0) return;
     busyRef.current = true;
+    activeSessionRef.current = null;
+    setCode('');
     setError(null);
     setBusy(true);
     try {
-      // Always replace the active verification session with Firebase's latest
-      // verification ID. The previous SMS must not be submitted to a new session.
-      const started = await drivxAuth().sendOtp(e164);
+      // A resend must replace the previous verification ID. Native Android
+      // also receives Firebase's force-resend hint so the newest SMS is the
+      // only code this screen accepts.
+      const started = await drivxAuth().sendOtp(e164, undefined, { forceResend });
+      activeSessionRef.current = started;
       setSession(started);
-      setCode('');
       setStep('otp');
       setOtpWaitSeconds(OTP_RESEND_DELAY_SECONDS);
+      void started.autoRetrievedCode?.then((autoCode) => {
+        if (autoCode && activeSessionRef.current === started) {
+          setCode((current) => current.length === 6 ? current : autoCode);
+        }
+      });
     } catch (err) {
+      activeSessionRef.current = null;
+      if (forceResend) {
+        setSession(null);
+        setStep('phone');
+      }
       const message = phoneAuthErrorMessage(err);
       if (shouldApplyOtpCooldown(err)) setOtpWaitSeconds(60);
       const code = (err as { code?: string } | null)?.code;
@@ -137,7 +151,7 @@ export default function SignIn() {
       setError(parsed.error.issues[0]?.message ?? 'Check the mobile number.');
       return;
     }
-    await requestOtp(parsed.data);
+    await requestOtp(parsed.data, true);
   };
 
   const onSubmitCode = async () => {
@@ -155,8 +169,10 @@ export default function SignIn() {
         // Do not leave an expired verification ID active; the next attempt
         // starts a fresh Firebase session instead of resubmitting a dead code.
         setCode('');
+        activeSessionRef.current = null;
         setSession(null);
         setStep('phone');
+        setOtpWaitSeconds(0);
       }
       if (shouldApplyOtpCooldown(err)) setOtpWaitSeconds(60);
       setError(message);
@@ -268,6 +284,7 @@ export default function SignIn() {
                 label="Change number"
                 onPress={() => {
                   setStep('phone');
+                  activeSessionRef.current = null;
                   setSession(null);
                   setCode('');
                 }}

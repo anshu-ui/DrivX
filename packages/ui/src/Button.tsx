@@ -151,7 +151,7 @@ export function Button({
       ) : (
         <View style={styles.content}>
           {iconLeft ? <View style={styles.iconGap}>{iconLeft}</View> : null}
-          <Text variant="button" style={{ color: foreground }} numberOfLines={1}>
+          <Text variant="button" style={{ color: foreground, flexShrink: 1, textAlign: 'center' }} numberOfLines={2}>
             {label}
           </Text>
           {iconRight ? <View style={styles.iconGap}>{iconRight}</View> : null}

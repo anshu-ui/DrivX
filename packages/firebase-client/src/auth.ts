@@ -32,13 +32,15 @@ export type PhoneSession = {
    * `verificationId`, which the local SMS channel cannot deliver.
    */
   emulatorSmsCode?: string | null;
+  /** Native Android may retrieve the SMS automatically without signing in. */
+  autoRetrievedCode?: Promise<string | null>;
   /** Provider handle for submitting the SMS code. */
   confirm: (code: string) => Promise<User | null>;
 };
 
 export type NativePhoneVerifier = {
   /** Starts SMS delivery to `e164`. Must reject if it cannot complete. */
-  start(e164: string): Promise<PhoneSession>;
+  start(e164: string, forceResend?: boolean): Promise<PhoneSession>;
 };
 
 export class AuthUnavailableError extends Error {
@@ -141,9 +143,13 @@ export class DrivXAuth {
    * reCAPTCHA verifier; against the emulator it runs the same REST flow with the
    * stub verifier above and reports the code the emulator generated.
    */
-  async sendOtp(e164: string, verifier?: ApplicationVerifier): Promise<PhoneSession> {
+  async sendOtp(
+    e164: string,
+    verifier?: ApplicationVerifier,
+    options: { forceResend?: boolean } = {},
+  ): Promise<PhoneSession> {
     if (this.nativePhoneVerifier) {
-      return this.nativePhoneVerifier.start(e164);
+      return this.nativePhoneVerifier.start(e164, options.forceResend);
     }
 
     if (this.clients.env.useEmulators) {

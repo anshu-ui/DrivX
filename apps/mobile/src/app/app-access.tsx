@@ -35,13 +35,42 @@ export default function AppAccess() {
     setBusy(true);
     setError(null);
     try {
-      await callFunction(firebase(), 'beginDriverOnboarding', {
-        fullName: name.data,
-        email: address.data,
-      });
+      await callFunction(
+        firebase(),
+        'beginDriverOnboarding',
+        { fullName: name.data, email: address.data },
+        { timeout: 120_000 },
+      );
       await refresh();
       router.replace('/');
     } catch (caught) {
+      if (
+        caught instanceof FunctionCallError &&
+        caught.functionName === 'beginDriverOnboarding' &&
+        caught.code === 'deadline-exceeded'
+      ) {
+        // A callable may finish server-side after its response deadline. Check
+        // the authoritative role before inviting the driver to retry; onboarding
+        // is idempotent, but we should avoid showing a false failure if it won.
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          try {
+            await refresh();
+            const fresh = await user?.getIdTokenResult(true);
+            const roles = fresh?.claims.roles;
+            if (fresh?.claims.role === 'driver' || (Array.isArray(roles) && roles.includes('driver'))) {
+              router.replace('/');
+              return;
+            }
+          } catch {
+            // A temporary profile read failure does not prove the request failed.
+          }
+          if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 800));
+        }
+        setError(
+          'Driver setup is taking longer than expected. Your details are safe; tap “Create driver application” again to check or continue it.',
+        );
+        return;
+      }
       setError(
         caught instanceof FunctionCallError
           ? caught.functionName === 'beginDriverOnboarding' && caught.message.includes('no HTTP response')

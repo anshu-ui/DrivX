@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useWindowDimensions } from 'react-native';
 import { ThemeProvider } from '@drivx/ui';
 import { theme } from '@drivx/design-tokens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +10,7 @@ import { mobileTheme } from '../../features/mobileTheme';
 
 export default function DriverLayout() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   return (
     <AppSurfaceGate expects="driver">
       <ThemeProvider theme={mobileTheme}>
@@ -19,11 +21,11 @@ export default function DriverLayout() {
           // Keep tab labels legible and consistent with the current brand theme.
           tabBarActiveTintColor: mobileTheme.colors.primaryInk,
           tabBarInactiveTintColor: mobileTheme.colors.textMuted,
-          // Set the label typography explicitly so all five tabs stay readable.
+          // Set the label typography explicitly so all six destinations stay readable.
           tabBarLabelStyle: {
             fontFamily: 'PlusJakartaSans_600SemiBold',
-            fontSize: 11,
-            lineHeight: 14,
+            fontSize: width < 375 ? 9 : 10,
+            lineHeight: width < 375 ? 12 : 13,
             fontWeight: 'normal',
             marginTop: 3,
             marginBottom: 2,

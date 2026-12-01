@@ -209,98 +209,101 @@ const driverApplicationInput = z.object({
  * an unverified profile and upload paperwork; the verification flag remains
  * false and dispatch still refuses all work until the admin approves the docs.
  */
-export const beginDriverOnboarding = onCall(CALLABLE_OPTIONS, async (request: CallableRequest<unknown>) => {
-  const auth = request.auth;
-  if (!auth) throw permissionDenied('Sign in with a mobile number before applying as a driver.');
-  const input = parseInput(driverApplicationInput, request.data);
-  const phone = auth.token.phone_number as string | undefined;
-  if (!phone) throw permissionDenied('A verified phone number is required for driver registration.');
+export const beginDriverOnboarding = onCall(
+  { ...CALLABLE_OPTIONS, timeoutSeconds: 120 },
+  async (request: CallableRequest<unknown>) => {
+    const auth = request.auth;
+    if (!auth) throw permissionDenied('Sign in with a mobile number before applying as a driver.');
+    const input = parseInput(driverApplicationInput, request.data);
+    const phone = auth.token.phone_number as string | undefined;
+    if (!phone) throw permissionDenied('A verified phone number is required for driver registration.');
 
-  const accountOutcome = await provisionAccount({
-    uid: auth.uid,
-    phone,
-    email: input.email,
-    displayName: input.fullName,
-  });
+    const accountOutcome = await provisionAccount({
+      uid: auth.uid,
+      phone,
+      email: input.email,
+      displayName: input.fullName,
+    });
 
-  const user = await authAdmin().getUser(auth.uid);
-  const previous = (user.customClaims ?? {}) as Record<string, unknown>;
-  const previousRoles = Array.isArray(previous.roles)
-    ? previous.roles.filter((role): role is string => typeof role === 'string')
-    : typeof previous.role === 'string'
-      ? [previous.role]
-      : ['customer'];
-  const roles = [...new Set([...previousRoles, 'customer', 'driver'])];
+    const user = await authAdmin().getUser(auth.uid);
+    const previous = (user.customClaims ?? {}) as Record<string, unknown>;
+    const previousRoles = Array.isArray(previous.roles)
+      ? previous.roles.filter((role): role is string => typeof role === 'string')
+      : typeof previous.role === 'string'
+        ? [previous.role]
+        : ['customer'];
+    const roles = [...new Set([...previousRoles, 'customer', 'driver'])];
 
-  await authAdmin().setCustomUserClaims(auth.uid, {
-    role: 'driver',
-    roles,
-    admin: previous.admin === true || roles.includes('admin'),
-    ops: previous.ops === true || roles.includes('ops') || roles.includes('admin'),
-    driverVerified: previous.driverVerified === true && previousRoles.includes('driver'),
-    zoneId: typeof previous.zoneId === 'string' ? previous.zoneId : 'delhi-ncr',
-    serviceTypeIds: Array.isArray(previous.serviceTypeIds) ? previous.serviceTypeIds : [],
-  });
+    await authAdmin().setCustomUserClaims(auth.uid, {
+      role: 'driver',
+      roles,
+      admin: previous.admin === true || roles.includes('admin'),
+      ops: previous.ops === true || roles.includes('ops') || roles.includes('admin'),
+      driverVerified: previous.driverVerified === true && previousRoles.includes('driver'),
+      zoneId: typeof previous.zoneId === 'string' ? previous.zoneId : 'delhi-ncr',
+      serviceTypeIds: Array.isArray(previous.serviceTypeIds) ? previous.serviceTypeIds : [],
+    });
 
-  const driverRef = db().collection('driverProfiles').doc(auth.uid);
-  const verificationStatus = await db().runTransaction(async (transaction) => {
-    const existingDriver = await transaction.get(driverRef);
-    if (existingDriver.exists) {
-      // A rejected or pending applicant may correct contact details without
-      // touching documents, dues, approval or availability fields.
-      transaction.update(driverRef, {
+    const driverRef = db().collection('driverProfiles').doc(auth.uid);
+    const verificationStatus = await db().runTransaction(async (transaction) => {
+      const existingDriver = await transaction.get(driverRef);
+      if (existingDriver.exists) {
+        // A rejected or pending applicant may correct contact details without
+        // touching documents, dues, approval or availability fields.
+        transaction.update(driverRef, {
+          fullName: input.fullName,
+          email: input.email,
+          updatedAtMs: serverTimestamp(),
+        });
+        return String(existingDriver.data()?.verificationStatus ?? 'not_started');
+      }
+
+      transaction.create(driverRef, {
+        uid: auth.uid,
         fullName: input.fullName,
         email: input.email,
+        phoneE164: phone,
+        photoUrl: null,
+        languages: ['en'],
+        whatsappUpdatesOptIn: false,
+        whatsappMarketingOptIn: false,
+        zoneId: 'delhi-ncr',
+        serviceAreas: [],
+        vehicleMake: null,
+        vehicleModel: null,
+        vehiclePlate: null,
+        serviceTypeIds: [],
+        verificationStatus: 'not_started',
+        applicationSubmittedAtMs: null,
+        verifiedAtMs: null,
+        verifiedByUid: null,
+        rejectionReason: null,
+        documentsExpiringBeforeMs: null,
+        driverId: null,
+        availabilityState: 'offline',
+        availabilitySinceMs: null,
+        dutyTermsVersion: null,
+        dutyTermsAcceptedAtMs: null,
+        ratingAverage: 0,
+        ratingCount: 0,
+        lifetimeTrips: 0,
+        onTimeArrivalRate: null,
+        acceptanceRate: null,
+        createdAtMs: serverTimestamp(),
         updatedAtMs: serverTimestamp(),
       });
-      return String(existingDriver.data()?.verificationStatus ?? 'not_started');
-    }
-
-    transaction.create(driverRef, {
-      uid: auth.uid,
-      fullName: input.fullName,
-      email: input.email,
-      phoneE164: phone,
-      photoUrl: null,
-      languages: ['en'],
-      whatsappUpdatesOptIn: false,
-      whatsappMarketingOptIn: false,
-      zoneId: 'delhi-ncr',
-      serviceAreas: [],
-      vehicleMake: null,
-      vehicleModel: null,
-      vehiclePlate: null,
-      serviceTypeIds: [],
-      verificationStatus: 'not_started',
-      applicationSubmittedAtMs: null,
-      verifiedAtMs: null,
-      verifiedByUid: null,
-      rejectionReason: null,
-      documentsExpiringBeforeMs: null,
-      driverId: null,
-      availabilityState: 'offline',
-      availabilitySinceMs: null,
-      dutyTermsVersion: null,
-      dutyTermsAcceptedAtMs: null,
-      ratingAverage: 0,
-      ratingCount: 0,
-      lifetimeTrips: 0,
-      onTimeArrivalRate: null,
-      acceptanceRate: null,
-      createdAtMs: serverTimestamp(),
-      updatedAtMs: serverTimestamp(),
+      return 'not_started';
     });
-    return 'not_started';
-  });
 
-  await db().collection('users').doc(auth.uid).set({ role: 'driver', updatedAtMs: serverTimestamp() }, { merge: true });
+    await db().collection('users').doc(auth.uid).set({ role: 'driver', updatedAtMs: serverTimestamp() }, { merge: true });
 
-  return {
-    outcome: accountOutcome === 'provisioned' ? 'application_started' : 'application_ready',
-    role: 'driver' as const,
-    verificationStatus,
-  };
-});
+    return {
+      outcome: accountOutcome === 'provisioned' ? 'application_started' : 'application_ready',
+      role: 'driver' as const,
+      verificationStatus,
+    };
+  },
+);
 
 /** The driver explicitly submits their complete, paid application for Admin review. */
 export const submitDriverApplication = onCall(

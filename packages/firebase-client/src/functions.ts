@@ -1,4 +1,10 @@
-import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions';
+import {
+  connectFunctionsEmulator,
+  getFunctions,
+  httpsCallable,
+  type Functions,
+  type HttpsCallableOptions,
+} from 'firebase/functions';
 import type { FirebaseClients } from './client';
 
 /**
@@ -20,6 +26,7 @@ export type FunctionErrorCode =
   | 'not-found'
   | 'resource-exhausted'
   | 'unavailable'
+  | 'deadline-exceeded'
   | 'internal'
   | 'unknown';
 
@@ -93,6 +100,7 @@ const knownFunctionErrorCodes: FunctionErrorCode[] = [
   'not-found',
   'resource-exhausted',
   'unavailable',
+  'deadline-exceeded',
   'internal',
   'unknown',
 ];
@@ -203,7 +211,9 @@ async function callHostingGateway<Request, Response>(
           ? 'permission-denied'
           : httpResponse.status === 404
             ? 'not-found'
-            : 'internal';
+            : httpResponse.status === 504
+              ? 'deadline-exceeded'
+              : 'internal';
     const message = typeof body?.error?.message === 'string'
       ? body.error.message
       : code === 'unauthenticated'
@@ -226,6 +236,7 @@ export async function callFunction<Request, Response>(
   clients: FirebaseClients,
   functionName: string,
   data: Request,
+  options?: HttpsCallableOptions,
 ): Promise<Response> {
   const useHostingProxy =
     !clients.env.useEmulators &&
@@ -233,7 +244,7 @@ export async function callFunction<Request, Response>(
     hostingCallableNames.has(functionName);
   if (useHostingProxy) return callHostingGateway<Request, Response>(clients, functionName, data);
 
-  const invoke = httpsCallable<Request, Response>(functionsFor(clients, functionName), functionName);
+  const invoke = httpsCallable<Request, Response>(functionsFor(clients, functionName), functionName, options);
   try {
     const response = await invoke(data);
     return response.data;

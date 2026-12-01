@@ -13,6 +13,7 @@
  */
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -28,6 +29,30 @@ const REGION = process.env.DRIVX_FUNCTION_REGION ?? 'asia-south1';
 const AUTH_BASE = `http://${HOST}:${AUTH_PORT}`;
 const DOCS_BASE = `http://${HOST}:${FIRESTORE_PORT}/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 const CALLABLE = (name) => `http://${HOST}:${FUNCTIONS_PORT}/${PROJECT_ID}/${REGION}/${name}`;
+
+/** Fail before initializing Auth if the required local emulators are not running. */
+async function assertEmulatorPort(service, port) {
+  await new Promise((resolve, reject) => {
+    const socket = connect({ host: HOST, port });
+    socket.setTimeout(1_500);
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve();
+    });
+    socket.once('timeout', () => {
+      socket.destroy();
+      reject(new Error(`${service} emulator did not respond`));
+    });
+    socket.once('error', reject);
+  }).catch(() => {
+    console.error(`${service} emulator is not reachable at ${HOST}:${port}. Start it with: npm run emulators`);
+    process.exit(1);
+  });
+}
+
+await assertEmulatorPort('Auth', AUTH_PORT);
+await assertEmulatorPort('Firestore', FIRESTORE_PORT);
+await assertEmulatorPort('Functions', FUNCTIONS_PORT);
 
 const failures = [];
 function check(label, ok, detail) {

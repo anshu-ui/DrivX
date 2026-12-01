@@ -15,7 +15,7 @@
   "dependencies": {
     "@drivx/domain": "file:vendor/drivx-domain-0.1.0.tgz",
     "firebase-admin": "^13.0.1",
-    "firebase-functions": "^6.1.1",
+    "firebase-functions": "^7.4.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {

@@ -437,7 +437,7 @@ export default function CustomerHome() {
         : 'one_way';
 
   return (
-    <Screen layout="scroll" bleed paddedBottom>
+    <Screen layout="scroll" bleed paddedBottom maxContentWidth={1200}>
       <BrandBar
         tagline="Safar aapka, driver hamara"
         right={
