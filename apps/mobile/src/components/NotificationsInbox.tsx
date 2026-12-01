@@ -171,7 +171,7 @@ export function NotificationsInbox({
                         borderRadius: theme.radius.md,
                         borderWidth: 1,
                         borderColor: unread ? '#D5E2FF' : theme.colors.border,
-                        backgroundColor: unread ? '#F6F8FF' : theme.colors.surface,
+                        backgroundColor: theme.colors.surface,
                       }}
                     >
                       <View
