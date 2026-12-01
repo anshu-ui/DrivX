@@ -52,7 +52,7 @@ export function OptionCard({
           // them stays legible on a screen that already uses brand navy for actions.
           borderWidth: selected ? theme.borderWidth.focus : theme.borderWidth.thin,
         },
-        pressed && { transform: [{ scale: 0.99 }] },
+        pressed ? { transform: [{ scale: 0.99 }] } : null,
         style,
       ]}
     >

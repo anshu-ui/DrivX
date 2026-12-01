@@ -110,6 +110,7 @@ export function TripMapPanel({
   driverTitle = 'Your driver',
   title = 'Trip map',
   height = 230,
+  compact = false,
 }: {
   pickup: Place | null | undefined;
   destination: Place | null | undefined;
@@ -120,6 +121,8 @@ export function TripMapPanel({
   driverTitle?: string;
   title?: string;
   height?: number;
+  /** Bare map presentation used on the booking screen. */
+  compact?: boolean;
 }) {
   const theme = useTheme();
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -240,8 +243,8 @@ export function TripMapPanel({
   }, [mapVersion, pickupPoint, destinationPoint, driverPoint, driverFix?.stale, customerPoint, customerFix?.stale, driverTitle, routeMode]);
 
   return (
-    <Card style={{ gap: theme.spacing.sm, padding: 0, overflow: 'hidden' }}>
-      <View style={{ paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.md, gap: theme.spacing.xxs }}>
+    <Card style={{ gap: compact ? 0 : theme.spacing.sm, padding: 0, overflow: 'hidden' }}>
+      {!compact ? <View style={{ paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.md, gap: theme.spacing.xxs }}>
         <Text variant="subheading" tone="brand">{title}</Text>
         <Text variant="caption" tone="muted">
           {routeMode === 'pickup' && driverFix
@@ -252,15 +255,15 @@ export function TripMapPanel({
                 : 'Driver location updates live while this booking is active.'
               : 'Pickup and destination are shown here. Live driver location appears when shared.'}
         </Text>
-      </View>
+      </View> : null}
       <View style={{ height, width: '100%', overflow: 'hidden', backgroundColor: '#FFFFFF' }}>
         {!mapError
           ? createElement('div', { ref: setHost, 'aria-label': `${title}, live pickup, destination, driver and customer map`, style: { width: '100%', height: '100%' } })
           : createElement('iframe', { title, src: fallbackUrl, loading: 'lazy', allowFullScreen: true, referrerPolicy: 'no-referrer-when-downgrade', style: { width: '100%', height: '100%', border: 0 } })}
       </View>
-      <Text variant="caption" tone="faint" style={{ paddingHorizontal: theme.spacing.md, paddingBottom: theme.spacing.sm }}>
+      {!compact ? <Text variant="caption" tone="faint" style={{ paddingHorizontal: theme.spacing.md, paddingBottom: theme.spacing.sm }}>
         Map tiles © OpenStreetMap contributors. Driver GPS and road ETA are shared only for this booking.
-      </Text>
+      </Text> : null}
     </Card>
   );
 }

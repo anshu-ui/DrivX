@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Switch, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Image, Switch, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   Button,
@@ -15,6 +15,7 @@ import {
   type PillTone,
 } from '@drivx/ui';
 import { DOCUMENT_LABELS, formatINR } from '@drivx/domain';
+import { avatarDownloadUrl } from '@drivx/firebase-client';
 import { useSession } from '../../features/auth/AuthProvider';
 import {
   ACCESS_COPY,
@@ -32,6 +33,7 @@ import { LegalPanel } from '../../features/legal/LegalPanel';
 import { SurfaceSwitch } from '../../components/SurfaceSwitch';
 import { PushNotificationsCard } from '../../components/PushNotificationsCard';
 import { NotificationsInbox } from '../../components/NotificationsInbox';
+import { firebase } from '../../lib/firebase';
 
 const DOCUMENT_TONE: Record<string, PillTone> = {
   approved: 'success',
@@ -121,6 +123,22 @@ export default function DriverAccount() {
   const [whatsappMarketingOptIn, setWhatsappMarketingOptIn] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [profilePhoto, setProfilePhoto] = useState<{ uid: string; path: string; url: string } | null>(null);
+
+  useEffect(() => {
+    const uid = user?.uid;
+    const path = profile?.photoPath;
+    if (!uid || !path) return undefined;
+    let active = true;
+    avatarDownloadUrl(firebase(), { uid })
+      .then((url) => {
+        if (active) setProfilePhoto({ uid, path, url });
+      })
+      .catch(() => {
+        // The initials fallback stays visible if Storage cannot serve the image.
+      });
+    return () => { active = false; };
+  }, [user?.uid, profile?.photoPath]);
 
   // Seeded off the stored values rather than a timestamp: a profile written by
   // the office can legitimately have no `updatedAtMs`, and a form that never
@@ -174,6 +192,10 @@ export default function DriverAccount() {
 
   const status = ACCESS_COPY[profile?.verificationStatus ?? 'unknown'] ?? ACCESS_COPY.unknown!;
   const unpaid = dues.rows.filter((row) => row.status === 'unpaid');
+  const profilePhotoUri = profilePhoto && profilePhoto.uid === user?.uid && profilePhoto.path === profile?.photoPath
+    ? profilePhoto.url
+    : null;
+  const profileInitials = profile?.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'DX';
 
   return (
     <Screen>
@@ -204,17 +226,33 @@ export default function DriverAccount() {
 
         {profile ? (
           <Card style={{ gap: theme.spacing.sm }}>
-            <Text variant="subheading" tone="brand">
-              {profile.fullName}
-            </Text>
-            <Text variant="caption" tone="muted">
-              {profile.driverId
-                ? `Driver reference ${profile.driverId}`
-                : 'Driver reference: issued by the office when your documents are approved.'}
-            </Text>
-            <Text variant="caption" tone="muted">
-              {profile.phoneE164 ?? user?.phoneNumber ?? 'No number on the profile'}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.md }}>
+              {profilePhotoUri ? (
+                <Image
+                  source={{ uri: profilePhotoUri }}
+                  accessibilityLabel={`${profile.fullName}'s profile photo`}
+                  style={{ width: 68, height: 68, borderRadius: 20, backgroundColor: theme.colors.surfaceMuted }}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={{ width: 68, height: 68, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.surfaceBrand }}>
+                  <Text variant="subheading" style={{ color: theme.colors.textOnBrand }}>{profileInitials}</Text>
+                </View>
+              )}
+              <View style={{ flex: 1, minWidth: 0, gap: theme.spacing.xxs }}>
+                <Text variant="subheading" tone="brand" numberOfLines={2}>
+                  {profile.fullName}
+                </Text>
+                <Text variant="caption" tone="muted">
+                  {profile.driverId
+                    ? `Driver reference ${profile.driverId}`
+                    : 'Driver reference: issued by the office when your documents are approved.'}
+                </Text>
+                <Text variant="caption" tone="muted">
+                  {profile.phoneE164 ?? user?.phoneNumber ?? 'No number on the profile'}
+                </Text>
+              </View>
+            </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }}>
               <StatusPill
                 label={profile.availabilityState === 'online' ? 'online' : profile.availabilityState}

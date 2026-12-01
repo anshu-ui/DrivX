@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   StyleSheet,
   View,
@@ -9,6 +10,7 @@ import {
 import { useState } from 'react';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
+import { usePressFeedback } from './PressFeedback';
 
 type Appearance = 'primary' | 'brand' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md' | 'lg';
@@ -22,6 +24,8 @@ export type ButtonProps = {
   disabled?: boolean;
   fullWidth?: boolean;
   selected?: boolean;
+  /** Keep a branded fill on disabled actions that need to remain prominent. */
+  keepBrandWhenDisabled?: boolean;
   iconLeft?: React.ReactNode;
   iconRight?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -44,6 +48,7 @@ export function Button({
   disabled = false,
   fullWidth = false,
   selected,
+  keepBrandWhenDisabled = false,
   iconLeft,
   iconRight,
   style,
@@ -52,6 +57,8 @@ export function Button({
 }: ButtonProps) {
   const theme = useTheme();
   const inactive = disabled || loading;
+  const inactiveBrand = inactive && keepBrandWhenDisabled;
+  const pressFeedback = usePressFeedback(!inactive);
   const { colors } = theme;
   // RN's pressable state has no focus flag, and the blue focus ring is what a
   // keyboard or remote user sees instead of a hover state.
@@ -110,54 +117,67 @@ export function Button({
   };
   const paddings: Record<Size, number> = { sm: theme.spacing.sm, md: theme.spacing.md, lg: theme.spacing.lg };
 
-  const foreground = inactive ? colors.disabledText : palette.fg;
+  const foreground = inactive && !inactiveBrand ? colors.disabledText : palette.fg;
   const background = inactive
-    ? appearance === 'secondary' || appearance === 'ghost'
-      ? 'transparent'
-      : colors.disabledSurface
+    ? inactiveBrand
+      ? palette.bg
+      : appearance === 'secondary' || appearance === 'ghost'
+        ? 'transparent'
+        : colors.disabledSurface
     : palette.bg;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled: inactive, selected, busy: loading }}
-      onPress={onPress}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      disabled={inactive}
-      testID={testID}
-      style={({ pressed }) => [
-        styles.base,
-        {
-          minHeight: Math.max(heights[size], theme.sizing.touchTarget),
-          paddingHorizontal: paddings[size],
-          backgroundColor: background,
-          borderColor: focused && !inactive ? colors.borderFocus : palette.border,
-          borderWidth: focused && !inactive ? theme.borderWidth.focus : theme.borderWidth.thin,
-          borderRadius: theme.radius.md,
-          alignSelf: fullWidth ? 'stretch' : 'auto',
-        },
-        pressed && !inactive && {
-          backgroundColor: palette.bgPressed,
-          borderColor: palette.borderPressed,
-          transform: [{ scale: 0.985 }],
-        },
-        style,
-      ]}
+    <Animated.View
+      style={{
+        alignSelf: fullWidth ? 'stretch' : 'flex-start',
+        width: fullWidth ? '100%' : undefined,
+        transform: [{ scale: pressFeedback.scale }],
+      }}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={inactive ? colors.disabledText : palette.fg} />
-      ) : (
-        <View style={styles.content}>
-          {iconLeft ? <View style={styles.iconGap}>{iconLeft}</View> : null}
-          <Text variant="button" style={{ color: foreground, flexShrink: 1, textAlign: 'center' }} numberOfLines={2}>
-            {label}
-          </Text>
-          {iconRight ? <View style={styles.iconGap}>{iconRight}</View> : null}
-        </View>
-      )}
-    </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityState={{ disabled: inactive, selected, busy: loading }}
+        onPress={onPress}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        disabled={inactive}
+        onPressIn={pressFeedback.pressIn}
+        onPressOut={pressFeedback.pressOut}
+        testID={testID}
+        style={({ pressed }) => [
+          styles.base,
+          {
+            minHeight: Math.max(heights[size], theme.sizing.touchTarget),
+            paddingHorizontal: paddings[size],
+            backgroundColor: background,
+            borderColor: focused && !inactive ? colors.borderFocus : palette.border,
+            borderWidth: focused && !inactive ? theme.borderWidth.focus : theme.borderWidth.thin,
+            borderRadius: theme.radius.md,
+            alignSelf: fullWidth ? 'stretch' : 'auto',
+            opacity: inactiveBrand ? 0.68 : 1,
+          },
+          pressed && !inactive && {
+            backgroundColor: palette.bgPressed,
+            borderColor: palette.borderPressed,
+            transform: [{ scale: 0.985 }],
+          },
+          style,
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator size="small" color={inactive && !inactiveBrand ? colors.disabledText : palette.fg} />
+        ) : (
+          <View style={styles.content}>
+            {iconLeft ? <View style={styles.iconGap}>{iconLeft}</View> : null}
+            <Text variant="button" style={{ color: foreground, flexShrink: 1, textAlign: 'center' }} numberOfLines={2}>
+              {label}
+            </Text>
+            {iconRight ? <View style={styles.iconGap}>{iconRight}</View> : null}
+          </View>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 

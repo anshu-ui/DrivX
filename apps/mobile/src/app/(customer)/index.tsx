@@ -831,6 +831,10 @@ export default function CustomerHome() {
                     <SelectBox
                       label="Pickup date & time"
                       value={startLabel}
+                      valueNumberOfLines={2}
+                      valueSize="prominent"
+                      outlined
+                      style={{ minHeight: 72 }}
                       icon={<Ionicons name="calendar-outline" size={16} color={theme.colors.primary} />}
                       expanded={pickupTimeOpen}
                       disabled={service?.allowsScheduling === false}
@@ -859,6 +863,10 @@ export default function CustomerHome() {
                             : `${chosenTier.hours} hours (${chosenTier.includedKilometers} km included)`
                           : 'By distance'
                       }
+                      valueNumberOfLines={2}
+                      valueSize="prominent"
+                      outlined
+                      style={{ minHeight: 72 }}
                       icon={<Ionicons name="time-outline" size={16} color={theme.colors.primary} />}
                       expanded={openBox === 'duration'}
                       disabled={tiers.length === 0}

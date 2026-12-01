@@ -163,10 +163,15 @@ export function SupportCenter({ role }: { role: LegalRole }) {
             helper="2 characters minimum. Never include an OTP, password or card details."
           />
           <Button
-            label={busy ? 'Sending…' : conversationTicket ? 'Send reply' : 'Send to DrivX assistant'}
+            label={busy ? 'Sending…' : conversationTicket ? 'Send reply to DrivX support' : 'Send to DrivX assistant'}
             onPress={sendMessage}
             loading={busy}
             fullWidth
+            size="lg"
+            appearance="primary"
+            keepBrandWhenDisabled
+            iconLeft={<Ionicons name="sparkles-outline" size={18} color={theme.colors.onPrimary} />}
+            style={{ minHeight: 68, borderRadius: theme.radius.lg }}
             disabled={chatDraft.trim().length < 2 || busy}
           />
 

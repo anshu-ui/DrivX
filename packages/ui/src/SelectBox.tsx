@@ -17,6 +17,9 @@ export function SelectBox({
   icon,
   trailing,
   expanded = false,
+  valueNumberOfLines = 1,
+  valueSize = 'default',
+  outlined = false,
   onPress,
   disabled = false,
   accessibilityLabel,
@@ -28,6 +31,9 @@ export function SelectBox({
   /** The chevron / dot on the right. Omitted when the box cannot open. */
   trailing?: ReactNode;
   expanded?: boolean;
+  valueNumberOfLines?: number;
+  valueSize?: 'default' | 'prominent';
+  outlined?: boolean;
   onPress: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
@@ -55,11 +61,11 @@ export function SelectBox({
             : pressed
               ? theme.colors.surface
               : theme.colors.surfaceMuted,
-          borderColor: expanded ? theme.colors.borderFocus : 'transparent',
+          borderColor: expanded ? theme.colors.borderFocus : outlined ? theme.colors.border : 'transparent',
           borderWidth: theme.borderWidth.thin,
           borderRadius: theme.radius.lg,
+          transform: pressed && !disabled ? [{ scale: 0.99 }] : undefined,
         },
-        pressed && !disabled ? { transform: [{ scale: 0.99 }] } : null,
         style,
       ]}
     >
@@ -68,12 +74,17 @@ export function SelectBox({
         <Text
           variant="overline"
           tone={disabled ? 'faint' : 'muted'}
-          style={{ fontSize: theme.fontSize.xs - 1, letterSpacing: 0.7 }}
+          style={{ fontSize: valueSize === 'prominent' ? theme.fontSize.xs : theme.fontSize.xs - 1, letterSpacing: 0.7 }}
           numberOfLines={1}
         >
           {label.toUpperCase()}
         </Text>
-        <Text variant="bodyStrong" tone="brand" numberOfLines={1}>
+        <Text
+          variant="bodyStrong"
+          tone="brand"
+          numberOfLines={valueNumberOfLines}
+          style={valueSize === 'prominent' ? { fontSize: theme.typography.bodyStrong.fontSize + 1 } : undefined}
+        >
           {value}
         </Text>
       </View>
