@@ -7,16 +7,16 @@
     "icon": "./assets/icon.png",
     "scheme": "drivx",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#FFFFFF",
+    "backgroundColor": "#F3F0EB",
     "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#FFFFFF",
+      "backgroundColor": "#F3F0EB",
       "resizeMode": "contain",
       "image": "./assets/splash-icon.png"
     },
     "ios": {
       "supportsTablet": false,
-      "backgroundColor": "#FFFFFF",
+      "backgroundColor": "#F3F0EB",
       "userInterfaceStyle": "light",
       "bundleIdentifier": "in.drivx.app",
       "version": "1.0",
@@ -28,7 +28,7 @@
     },
     "android": {
       "package": "in.drivx.app",
-      "backgroundColor": "#FFFFFF",
+      "backgroundColor": "#F3F0EB",
       "userInterfaceStyle": "light",
       "adaptiveIcon": {
         "backgroundColor": "#0F172A",

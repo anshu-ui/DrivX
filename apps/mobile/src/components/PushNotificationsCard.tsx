@@ -36,7 +36,7 @@ export function PushNotificationsCard() {
           <Text variant="subheading" tone="brand">Trip alerts</Text>
           <Text variant="caption" tone="muted">{enabled ? 'Notifications are turned on' : 'Stay informed about your ride'}</Text>
         </View>
-        <View style={{ paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: enabled ? '#EAF3EA' : '#FAF8F4' }}>
+        <View style={{ paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: enabled ? '#EFF6FF' : '#FAF8F4' }}>
           <Text variant="overline" style={{ color: enabled ? '#16633D' : '#686662' }}>{enabled ? 'ON' : 'OFF'}</Text>
         </View>
       </View>

@@ -1,6 +1,6 @@
 import { theme, type Theme } from '@drivx/design-tokens';
 
-/** Customer and Driver share the approved white, graphite and blue app identity. */
+/** Customer and Driver share the website's cream, graphite and blue identity. */
 export const mobileTheme = {
   ...theme,
   radius: {
@@ -22,9 +22,9 @@ export const mobileTheme = {
   },
   colors: {
     ...theme.colors,
-    // White surfaces, graphite structure and blue actions follow the approved mockup.
-    background: '#FFFFFF',
-    surface: '#FFFFFF',
+    // Cream surfaces, graphite structure and blue actions follow the approved mockup.
+    background: '#F3F0EB',
+    surface: '#FAF8F4',
     surfaceMuted: '#EFF6FF',
     surfaceBrand: '#25282E',
     disabledSurface: '#E7EEFF',
@@ -59,8 +59,8 @@ export const mobileTheme = {
     accentTint: '#EFF6FF',
     ink: '#25282E',
     inkDeep: '#17191D',
-    ground: '#FFFFFF',
-    white: '#FFFFFF',
+    ground: '#F3F0EB',
+    white: '#FAF8F4',
     body: '#20242B',
     secondary: '#606977',
     faint: '#56606E',
