@@ -253,7 +253,7 @@ export function TripMapPanel({
               : 'Pickup and destination are shown here. Live driver location appears when shared.'}
         </Text>
       </View>
-      <View style={{ height, width: '100%', overflow: 'hidden', backgroundColor: '#F3F0EB' }}>
+      <View style={{ height, width: '100%', overflow: 'hidden', backgroundColor: '#FFFFFF' }}>
         {!mapError
           ? createElement('div', { ref: setHost, 'aria-label': `${title}, live pickup, destination, driver and customer map`, style: { width: '100%', height: '100%' } })
           : createElement('iframe', { title, src: fallbackUrl, loading: 'lazy', allowFullScreen: true, referrerPolicy: 'no-referrer-when-downgrade', style: { width: '100%', height: '100%', border: 0 } })}

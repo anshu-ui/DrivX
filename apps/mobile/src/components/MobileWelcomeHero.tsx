@@ -90,7 +90,7 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
 
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 20 }}>
-            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#FAF8F4' }} />
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#FFFFFF' }} />
             <Text variant="overline" tone="onBrand" style={{ fontSize: 10 }}>{driver ? 'DRIVX CAPTAIN' : 'YOUR DRIVX JOURNEY'}</Text>
           </View>
           <Ionicons name="compass-outline" size={21} color="#FFFFFF" />
@@ -98,7 +98,7 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56 }}>
           <View style={{ width: 12, alignItems: 'center', alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: 3 }}>
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#FAF8F4', borderWidth: 2, borderColor: 'rgba(243,240,235,0.7)', zIndex: 1 }} />
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: 'rgba(255,255,255,0.7)', zIndex: 1 }} />
             <View style={{ position: 'absolute', top: 10, bottom: 10, left: 5, width: 2, backgroundColor: 'rgba(255,255,255,0.45)' }} />
             <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: theme.colors.primary, borderWidth: 2, borderColor: 'rgba(255,255,255,0.7)', zIndex: 1 }} />
           </View>

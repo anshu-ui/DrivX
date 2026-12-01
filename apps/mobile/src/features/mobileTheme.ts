@@ -1,6 +1,6 @@
 import { theme, type Theme } from '@drivx/design-tokens';
 
-/** Customer and Driver share the website's cream, graphite and blue identity. */
+/** Customer and Driver share the website's white, graphite and blue identity. */
 export const mobileTheme = {
   ...theme,
   radius: {
@@ -22,13 +22,13 @@ export const mobileTheme = {
   },
   colors: {
     ...theme.colors,
-    // Cream surfaces, graphite structure and blue actions follow the approved mockup.
-    background: '#F3F0EB',
-    surface: '#FAF8F4',
-    surfaceMuted: '#FAF8F4',
+    // White surfaces, graphite structure and blue actions follow the approved mockup.
+    background: '#FFFFFF',
+    surface: '#FFFFFF',
+    surfaceMuted: '#FFFFFF',
     surfaceBrand: '#25282E',
-    disabledSurface: '#F3F0EB',
-    skeleton: '#E8E4DD',
+    disabledSurface: '#FFFFFF',
+    skeleton: '#F1F3F5',
     border: '#E1E6EF',
     borderFocus: '#2563EB',
     text: '#20242B',
@@ -59,14 +59,14 @@ export const mobileTheme = {
     accentTint: '#2563EB',
     ink: '#25282E',
     inkDeep: '#17191D',
-    ground: '#F3F0EB',
-    white: '#FAF8F4',
+    ground: '#FFFFFF',
+    white: '#FFFFFF',
     body: '#20242B',
     secondary: '#606977',
     faint: '#56606E',
     border: '#E1E6EF',
-    panel: '#FAF8F4',
-    disabledSurface: '#F3F0EB',
+    panel: '#FFFFFF',
+    disabledSurface: '#FFFFFF',
   },
   elevation: {
     ...theme.elevation,

@@ -120,11 +120,11 @@ export function TripMapPanel({
             isMyLocationEnabled: false,
             mapStyleOptions: {
               json: JSON.stringify([
-              { elementType: 'geometry', stylers: [{ color: '#F3F0EB' }] },
+              { elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
               { elementType: 'labels.text.fill', stylers: [{ color: '#686662' }] },
               { elementType: 'labels.text.stroke', stylers: [{ color: '#FFFFFF' }] },
               { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#DFDDD8' }] },
-              { featureType: 'poi', elementType: 'geometry', stylers: [{ color: '#F3F0EB' }] },
+              { featureType: 'poi', elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
               { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#E8EFE6' }] },
               { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
               { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#F4E7D4' }] },
