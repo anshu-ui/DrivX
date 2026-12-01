@@ -507,7 +507,7 @@ export default function CustomerHome() {
             <Card tone="raised" style={{ gap: theme.spacing.sm, borderColor: theme.colors.borderFocus }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
                 <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                  <Ionicons name="repeat-outline" size={20} color={theme.colors.primary} />
+                  <Ionicons name="repeat-outline" size={20} color={theme.colors.onPrimary} />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text variant="label" tone="brand">Previous trip loaded</Text>
@@ -538,11 +538,11 @@ export default function CustomerHome() {
                   <Ionicons
                     name={preferredDriverBookingId === rebookQuery.data.booking.id ? 'checkmark-circle' : 'person-circle-outline'}
                     size={22}
-                    color={theme.colors.primary}
+                    color={preferredDriverBookingId === rebookQuery.data.booking.id ? theme.colors.onPrimary : theme.colors.primary}
                   />
                   <View style={{ flex: 1 }}>
-                    <Text variant="label" tone="brand">Request {rebookQuery.data.booking.driver?.fullName ?? 'the same driver'} first</Text>
-                    <Text variant="caption" tone="muted">We’ll search for another eligible driver if they’re unavailable.</Text>
+                    <Text variant="label" tone="brand" style={preferredDriverBookingId === rebookQuery.data.booking.id ? { color: theme.colors.onPrimary } : undefined}>Request {rebookQuery.data.booking.driver?.fullName ?? 'the same driver'} first</Text>
+                    <Text variant="caption" tone="muted" style={preferredDriverBookingId === rebookQuery.data.booking.id ? { color: theme.colors.onPrimary } : undefined}>We’ll search for another eligible driver if they’re unavailable.</Text>
                   </View>
                 </Pressable>
               ) : (
@@ -605,7 +605,7 @@ export default function CustomerHome() {
                   backgroundColor: selected
                     ? theme.colors.surfaceBrand
                     : hoveredMode === mode.key && !disabled
-                      ? theme.colors.primarySoft
+                      ? theme.colors.primary
                       : 'transparent',
                   borderWidth: selected ? 1 : 1,
                   borderColor: selected
@@ -618,10 +618,10 @@ export default function CustomerHome() {
                   ...(selected ? { shadowColor: '#111113', shadowOpacity: 0.14, shadowRadius: 9, shadowOffset: { width: 0, height: 4 }, elevation: 3 } : {}),
                 })}
               >
-                <View style={{ width: 31, height: 31, borderRadius: 11, backgroundColor: selected ? 'rgba(255,255,255,0.12)' : theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                  <Ionicons name={mode.icon} size={17} color={selected ? theme.colors.onPrimary : theme.colors.primaryInk} />
+                <View style={{ width: 31, height: 31, borderRadius: 11, backgroundColor: selected ? 'rgba(255,255,255,0.12)' : theme.colors.primary, alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name={mode.icon} size={17} color={theme.colors.onPrimary} />
                 </View>
-                <Text variant="caption" tone={selected ? 'default' : disabled ? 'faint' : 'brand'} numberOfLines={1} adjustsFontSizeToFit style={{ maxWidth: '100%', color: selected ? theme.colors.onPrimary : undefined, fontWeight: selected ? '700' : '600' }}>{mode.title}</Text>
+                <Text variant="caption" tone={selected ? 'default' : disabled ? 'faint' : 'brand'} numberOfLines={1} adjustsFontSizeToFit style={{ maxWidth: '100%', color: selected || hoveredMode === mode.key ? theme.colors.onPrimary : undefined, fontWeight: selected ? '700' : '600' }}>{mode.title}</Text>
                 {selected ? <View style={{ position: 'absolute', bottom: 4, width: 20, height: 2, borderRadius: 2, backgroundColor: theme.colors.primary }} /> : null}
               </Pressable>
             );
@@ -757,7 +757,7 @@ export default function CustomerHome() {
             >
               <SectionCard
                 title="Vehicle details"
-                icon={<Ionicons name="car-outline" size={16} color={theme.colors.textBrand} />}
+                icon={<Ionicons name="car-outline" size={16} color={theme.colors.onPrimary} />}
               >
                 <Text variant="caption" tone="muted">Tell your driver which car to expect.</Text>
                 <TextInput
@@ -790,7 +790,7 @@ export default function CustomerHome() {
 
               <SectionCard
                 title="Trip itinerary"
-                icon={<Ionicons name="location" size={16} color={theme.colors.textBrand} />}
+                icon={<Ionicons name="location" size={16} color={theme.colors.onPrimary} />}
                 action={tripDirection === 'round_trip' ? undefined :
                   <HeaderAction
                     label="Swap"
@@ -831,7 +831,7 @@ export default function CustomerHome() {
                     <SelectBox
                       label="Pickup date & time"
                       value={startLabel}
-                      icon={<Ionicons name="calendar-outline" size={16} color={theme.colors.textBrand} />}
+                      icon={<Ionicons name="calendar-outline" size={16} color={theme.colors.primary} />}
                       expanded={pickupTimeOpen}
                       disabled={service?.allowsScheduling === false}
                       onPress={() => {
@@ -859,7 +859,7 @@ export default function CustomerHome() {
                             : `${chosenTier.hours} hours (${chosenTier.includedKilometers} km included)`
                           : 'By distance'
                       }
-                      icon={<Ionicons name="time-outline" size={16} color={theme.colors.textBrand} />}
+                      icon={<Ionicons name="time-outline" size={16} color={theme.colors.primary} />}
                       expanded={openBox === 'duration'}
                       disabled={tiers.length === 0}
                       onPress={() => setOpenBox(openBox === 'duration' ? null : 'duration')}
@@ -903,7 +903,7 @@ export default function CustomerHome() {
 
               <SectionCard
                 title="DrivX fare estimate"
-                icon={<Ionicons name="receipt-outline" size={16} color={theme.colors.textBrand} />}
+                icon={<Ionicons name="receipt-outline" size={16} color={theme.colors.onPrimary} />}
                 action={
                   breakdown ? (
                     <HeaderAction
@@ -1038,7 +1038,7 @@ export default function CustomerHome() {
                         style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm }}
                       >
                         <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                          <Ionicons name="receipt-outline" size={20} color={theme.colors.primary} />
+                          <Ionicons name="receipt-outline" size={20} color={theme.colors.onPrimary} />
                         </View>
                         <View style={{ flex: 1, gap: 3 }}>
                           <Text variant="label" tone="brand">Business invoice details</Text>

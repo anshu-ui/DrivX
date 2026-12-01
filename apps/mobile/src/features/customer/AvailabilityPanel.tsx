@@ -53,13 +53,13 @@ function SquareButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={() => ({
         width: 40,
         height: 40,
         borderRadius: theme.radius.md,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: pressed ? theme.colors.primarySoft : theme.colors.surface,
+        backgroundColor: theme.colors.surface,
         borderColor: active ? theme.colors.textBrand : theme.colors.border,
         borderWidth: theme.borderWidth.thin,
       })}
@@ -241,7 +241,7 @@ export function AvailabilityPanel({
           accessibilityRole="link"
           accessibilityLabel="Open pickup to drop route in Google Maps"
           onPress={() => void Linking.openURL(mapsUrl).catch(() => undefined)}
-          style={({ pressed }) => ({
+          style={() => ({
             minHeight: 44,
             flexDirection: 'row',
             alignItems: 'center',
@@ -249,7 +249,7 @@ export function AvailabilityPanel({
             gap: theme.spacing.xs,
             paddingHorizontal: theme.spacing.md,
             borderRadius: theme.radius.md,
-            backgroundColor: pressed ? theme.colors.primarySoft : theme.colors.surface,
+            backgroundColor: theme.colors.surface,
             borderColor: theme.colors.border,
             borderWidth: theme.borderWidth.thin,
           })}

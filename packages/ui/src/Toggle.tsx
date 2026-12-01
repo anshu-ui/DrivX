@@ -18,13 +18,13 @@ export type ToggleProps = {
  */
 export function Toggle({ value, onValueChange, accessibilityLabel, disabled = false }: ToggleProps) {
   const theme = useTheme();
-  const track = { false: theme.colors.border, true: theme.colors.primarySoft };
+  const track = { false: theme.colors.border, true: theme.colors.primary };
   const common = { value, onValueChange, accessibilityLabel, disabled, trackColor: track };
 
   if (Platform.OS === 'web') {
     return (
       <Switch
-        {...({ ...common, activeThumbColor: theme.colors.primary } as Partial<SwitchProps>)}
+        {...({ ...common, activeThumbColor: theme.colors.onPrimary } as Partial<SwitchProps>)}
       />
     );
   }
@@ -32,7 +32,7 @@ export function Toggle({ value, onValueChange, accessibilityLabel, disabled = fa
   return (
     <Switch
       {...common}
-      thumbColor={value ? theme.colors.primary : theme.colors.surfaceMuted}
+      thumbColor={theme.colors.onPrimary}
     />
   );
 }

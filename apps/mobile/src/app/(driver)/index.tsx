@@ -168,7 +168,7 @@ export default function DriverHome() {
           <View style={{ flexDirection: 'row', gap: theme.spacing.xs }}>
             <View style={{ flex: 1, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
               <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="star" size={14} color={theme.colors.primary} />
+                <Ionicons name="star" size={14} color={theme.colors.onPrimary} />
               </View>
               <Text variant="caption" tone="muted" numberOfLines={1} adjustsFontSizeToFit>Rating</Text>
               <Text variant="subheading" tone="brand">{profile?.ratingCount ? `${profile.ratingAverage.toFixed(2)} ★` : '—'}</Text>
@@ -176,7 +176,7 @@ export default function DriverHome() {
             </View>
             <View style={{ flex: 1, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
               <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="car-sport-outline" size={14} color={theme.colors.primary} />
+                <Ionicons name="car-sport-outline" size={14} color={theme.colors.onPrimary} />
               </View>
               <Text variant="caption" tone="muted" numberOfLines={1} adjustsFontSizeToFit>Completed trips</Text>
               <Text variant="subheading" tone="brand">{profile?.lifetimeTrips ?? 0}</Text>
@@ -184,7 +184,7 @@ export default function DriverHome() {
             </View>
             <View style={{ flex: 1, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
               <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="wallet-outline" size={14} color={theme.colors.primary} />
+                <Ionicons name="wallet-outline" size={14} color={theme.colors.onPrimary} />
               </View>
               <Text variant="caption" tone="muted" numberOfLines={1} adjustsFontSizeToFit>Commission rate</Text>
               <Text variant="subheading" tone="brand">{priced[0] ? `${Math.round(priced[0].split!.rate * 100)}%` : '—'}</Text>
@@ -205,8 +205,8 @@ export default function DriverHome() {
             />
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, borderRadius: theme.radius.md, backgroundColor: online ? theme.colors.primarySoft : theme.colors.surfaceMuted, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs }}>
-            <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? theme.colors.primary : '#94A3B8', opacity: online ? livePulse : 1, transform: [{ scale: online ? livePulse.interpolate({ inputRange: [0.45, 1], outputRange: [0.85, 1.25] }) : 1 }] }} />
-            <Text variant="caption" tone={online ? 'brand' : 'muted'}>
+            <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? theme.colors.onPrimary : '#94A3B8', opacity: online ? livePulse : 1, transform: [{ scale: online ? livePulse.interpolate({ inputRange: [0.45, 1], outputRange: [0.85, 1.25] }) : 1 }] }} />
+            <Text variant="caption" tone={online ? 'default' : 'muted'} style={online ? { color: theme.colors.onPrimary } : undefined}>
               {online ? `${offers.data?.length ?? 0} trip offers · live refresh` : 'Offers appear here when you go online'}
             </Text>
           </View>

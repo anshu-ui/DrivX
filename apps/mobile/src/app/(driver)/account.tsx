@@ -304,8 +304,8 @@ export default function DriverAccount() {
                 accessibilityLabel="Receive assigned trip sheets on WhatsApp"
                 value={whatsappUpdatesOptIn}
                 onValueChange={setWhatsappUpdatesOptIn}
-                trackColor={{ false: theme.colors.border, true: theme.colors.primarySoft }}
-                thumbColor={whatsappUpdatesOptIn ? theme.colors.primary : theme.colors.surface}
+                trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+                thumbColor={theme.colors.onPrimary}
               />
             </View>
 
@@ -318,8 +318,8 @@ export default function DriverAccount() {
                 accessibilityLabel="Receive DrivX offers and coupons on WhatsApp"
                 value={whatsappMarketingOptIn}
                 onValueChange={setWhatsappMarketingOptIn}
-                trackColor={{ false: theme.colors.border, true: theme.colors.primarySoft }}
-                thumbColor={whatsappMarketingOptIn ? theme.colors.primary : theme.colors.surface}
+                trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+                thumbColor={theme.colors.onPrimary}
               />
             </View>
 

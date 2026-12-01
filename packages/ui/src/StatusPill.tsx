@@ -5,11 +5,8 @@ import { useTheme } from './ThemeProvider';
 export type PillTone = 'neutral' | 'brand' | 'info' | 'success' | 'warning' | 'danger';
 
 /**
- * Status uses consistent semantic colours across customer and driver screens:
- * success, warning amber, danger red, info sky, and neutral slate. The text
- * comes from `statusInk` so it clears AA against its own tint. `info` keeps a
- * separate ground from `primarySoft`, because under a navy brand a brand-blue
- * pill would read as "press me" rather than as a neutral fact.
+ * Status pills use DrivX brand blue for emphasized states and white text for
+ * contrast. Neutral states stay on the muted surface colour.
  */
 export function StatusPill({ label, tone = 'neutral' }: { label: string; tone?: PillTone }) {
   const theme = useTheme();
@@ -17,10 +14,10 @@ export function StatusPill({ label, tone = 'neutral' }: { label: string; tone?: 
   const colors = {
     neutral: { bg: theme.colors.surfaceMuted, fg: theme.statusInk.neutral },
     brand: { bg: theme.colors.surfaceBrand, fg: theme.colors.textOnBrand },
-    info: { bg: theme.colors.infoSoft, fg: theme.statusInk.info },
-    success: { bg: theme.colors.successSoft, fg: theme.statusInk.success },
-    warning: { bg: theme.colors.warningSoft, fg: theme.statusInk.warning },
-    danger: { bg: theme.colors.dangerSoft, fg: theme.statusInk.danger },
+    info: { bg: theme.colors.infoSoft, fg: theme.colors.onPrimary },
+    success: { bg: theme.colors.successSoft, fg: theme.colors.onPrimary },
+    warning: { bg: theme.colors.warningSoft, fg: theme.colors.onPrimary },
+    danger: { bg: theme.colors.dangerSoft, fg: theme.colors.onPrimary },
   }[tone];
 
   return (

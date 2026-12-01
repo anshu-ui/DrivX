@@ -189,7 +189,7 @@ export function RateDriverPanel({
                 paddingVertical: theme.spacing.xxs,
               }}
             >
-              <Text variant="caption" tone={picked ? 'primary' : 'muted'}>
+              <Text variant="caption" tone={picked ? 'default' : 'muted'} style={picked ? { color: theme.colors.onPrimary } : undefined}>
                 {ratingTagLabel(tag)}
               </Text>
             </Pressable>

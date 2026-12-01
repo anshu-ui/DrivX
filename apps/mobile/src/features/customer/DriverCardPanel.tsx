@@ -86,7 +86,7 @@ export function DriverCardPanel({ driver }: { driver: AssignedDriverCard }) {
               backgroundColor: theme.colors.primarySoft,
             }}
           >
-            <Text variant="subheading" tone="brand">
+            <Text variant="subheading" style={{ color: theme.colors.onPrimary }}>
               {initials(driver.fullName)}
             </Text>
           </View>

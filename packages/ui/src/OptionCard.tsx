@@ -43,7 +43,7 @@ export function OptionCard({
           paddingVertical: theme.spacing.sm,
           borderRadius: theme.radius.lg,
           backgroundColor: pressed
-            ? theme.colors.primarySoft
+            ? theme.colors.surface
             : selected
               ? theme.colors.surface
               : theme.colors.surfaceMuted,

@@ -53,7 +53,7 @@ export function SelectBox({
           backgroundColor: disabled
             ? theme.colors.disabledSurface
             : pressed
-              ? theme.colors.primarySoft
+              ? theme.colors.surface
               : theme.colors.surfaceMuted,
           borderColor: expanded ? theme.colors.borderFocus : 'transparent',
           borderWidth: theme.borderWidth.thin,

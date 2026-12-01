@@ -106,7 +106,7 @@ export function SegmentedTabs<T extends string>({
                 minHeight: filled ? 52 : 40,
                 paddingHorizontal: theme.spacing.sm,
                 borderRadius: filled ? theme.radius.lg : theme.radius.md,
-                backgroundColor: pressed && !option.disabled ? theme.colors.primarySoft : colors.bg,
+                backgroundColor: pressed && !option.disabled ? theme.colors.surface : colors.bg,
                 borderColor: active ? theme.colors.primary : colors.border,
                 borderWidth: theme.borderWidth.thin,
                 opacity: option.disabled ? 0.55 : 1,

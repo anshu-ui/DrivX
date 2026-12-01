@@ -47,15 +47,15 @@ function SummaryTile({
         borderRadius: theme.radius.lg,
         borderWidth: theme.borderWidth.thin,
         borderColor: selected ? theme.colors.primary : theme.colors.border,
-        backgroundColor: selected ? theme.colors.primarySoft : theme.colors.surface,
+        backgroundColor: selected ? theme.colors.primary : theme.colors.surface,
         opacity: pressed ? 0.76 : 1,
       })}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.xs }}>
-        <Ionicons name={icon} size={18} color={selected ? theme.colors.primary : theme.colors.textMuted} />
-        <Text variant="heading" tone="brand">{value}</Text>
+        <Ionicons name={icon} size={18} color={selected ? theme.colors.onPrimary : theme.colors.textMuted} />
+        <Text variant="heading" tone="brand" style={selected ? { color: theme.colors.onPrimary } : undefined}>{value}</Text>
       </View>
-      <Text variant="overline" tone="muted" numberOfLines={1}>{label}</Text>
+      <Text variant="overline" tone="muted" numberOfLines={1} style={selected ? { color: theme.colors.onPrimary } : undefined}>{label}</Text>
     </Pressable>
   );
 }
@@ -125,7 +125,7 @@ function TripRow({ booking }: { booking: BookingView }) {
         {(driverName || booking.assignedDriverUid) ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceMuted }}>
             <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-              <Ionicons name="person-outline" size={17} color={theme.colors.primary} />
+              <Ionicons name="person-outline" size={17} color={theme.colors.onPrimary} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text variant="label" tone="brand" numberOfLines={1}>{driverName ?? 'Driver assigned'}</Text>
@@ -148,8 +148,8 @@ function TripRow({ booking }: { booking: BookingView }) {
         {booking.preferredDriverName && !booking.assignedDriverUid &&
         (booking.status === 'requested' || booking.status === 'searching_driver') ? (
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.xs, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.primarySoft }}>
-            <Ionicons name="repeat-outline" size={16} color={theme.colors.primary} />
-            <Text variant="caption" tone="primary" style={{ flex: 1 }}>
+            <Ionicons name="repeat-outline" size={16} color={theme.colors.onPrimary} />
+            <Text variant="caption" tone="default" style={{ flex: 1, color: theme.colors.onPrimary }}>
               Requesting {booking.preferredDriverName} first. If unavailable, we’ll find another eligible driver.
             </Text>
           </View>
@@ -314,7 +314,7 @@ export default function CustomerTrips() {
           ) : summary.total === 0 ? (
             <Card tone="raised" style={{ alignItems: 'center', gap: theme.spacing.sm, paddingVertical: theme.spacing.xl }}>
               <View style={{ width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                <Ionicons name="car-outline" size={25} color={theme.colors.primary} />
+                <Ionicons name="car-outline" size={25} color={theme.colors.onPrimary} />
               </View>
               <Text variant="heading" tone="brand">Your next trip starts here</Text>
               <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>

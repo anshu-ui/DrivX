@@ -29,15 +29,15 @@ export function PushNotificationsCard() {
   return (
     <Card style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }}>
-          <Ionicons name={enabled ? 'notifications' : 'notifications-outline'} size={21} color="#1D4ED8" />
+        <View style={{ width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563EB' }}>
+          <Ionicons name={enabled ? 'notifications' : 'notifications-outline'} size={21} color="#FFFFFF" />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="subheading" tone="brand">Trip alerts</Text>
           <Text variant="caption" tone="muted">{enabled ? 'Notifications are turned on' : 'Stay informed about your ride'}</Text>
         </View>
-        <View style={{ paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: '#FFFFFF' }}>
-          <Text variant="overline" style={{ color: enabled ? '#16633D' : '#686662' }}>{enabled ? 'ON' : 'OFF'}</Text>
+        <View style={{ paddingHorizontal: 9, paddingVertical: 5, borderRadius: 99, backgroundColor: '#2563EB' }}>
+          <Text variant="overline" style={{ color: '#FFFFFF' }}>{enabled ? 'ON' : 'OFF'}</Text>
         </View>
       </View>
       <Text variant="caption" tone="muted">

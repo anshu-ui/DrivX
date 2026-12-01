@@ -71,7 +71,7 @@ export function Button({
         return {
           bg: selected ? colors.primarySoft : colors.neutralAction,
           bgPressed: selected ? colors.primarySoft : colors.neutralActionPressed,
-          fg: selected ? colors.primaryInk : colors.textOnBrand,
+          fg: selected ? colors.onPrimary : colors.textOnBrand,
           border: selected ? colors.primary : 'transparent',
           borderPressed: selected ? colors.primary : 'transparent',
         };
@@ -79,7 +79,7 @@ export function Button({
         return {
           bg: selected ? colors.primarySoft : colors.surface,
           bgPressed: selected ? colors.primarySoft : colors.surfaceMuted,
-          fg: selected ? colors.primaryInk : colors.textBrand,
+          fg: selected ? colors.onPrimary : colors.textBrand,
           border: selected ? colors.primary : colors.border,
           borderPressed: selected ? colors.primary : colors.border,
         };
@@ -87,7 +87,7 @@ export function Button({
         return {
           bg: 'transparent',
           bgPressed: colors.primarySoft,
-          fg: colors.primaryInk,
+          fg: colors.onPrimary,
           border: 'transparent',
           borderPressed: 'transparent',
         };

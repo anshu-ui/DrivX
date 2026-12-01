@@ -66,7 +66,7 @@ export function NotificationsInbox({
             backgroundColor: theme.colors.primarySoft,
           }}
         >
-          <Ionicons name="notifications-outline" size={21} color={theme.colors.primaryInk} />
+          <Ionicons name="notifications-outline" size={21} color={theme.colors.onPrimary} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="subheading" tone="brand">Notifications</Text>
@@ -117,7 +117,7 @@ export function NotificationsInbox({
           >
             <View style={{ minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
               <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                <Ionicons name="notifications-outline" size={20} color={theme.colors.primaryInk} />
+                <Ionicons name="notifications-outline" size={20} color={theme.colors.onPrimary} />
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text variant="bodyStrong" tone="brand">Notifications</Text>
@@ -136,7 +136,7 @@ export function NotificationsInbox({
 
             {error ? (
               <View style={{ margin: 16, borderRadius: theme.radius.md, padding: theme.spacing.md, backgroundColor: theme.colors.dangerSoft }}>
-                <Text variant="caption" tone="danger">{error}</Text>
+                <Text variant="caption" style={{ color: theme.colors.onPrimary }}>{error}</Text>
               </View>
             ) : null}
 
@@ -171,7 +171,7 @@ export function NotificationsInbox({
                         borderRadius: theme.radius.md,
                         borderWidth: 1,
                         borderColor: unread ? '#D5E2FF' : theme.colors.border,
-                        backgroundColor: theme.colors.surface,
+                        backgroundColor: unread ? theme.colors.primary : theme.colors.surface,
                       }}
                     >
                       <View
@@ -182,20 +182,20 @@ export function NotificationsInbox({
                           borderRadius: 12,
                           alignItems: 'center',
                           justifyContent: 'center',
-                          backgroundColor: unread ? theme.colors.primarySoft : theme.colors.surfaceMuted,
+                          backgroundColor: unread ? theme.colors.primary : theme.colors.surfaceMuted,
                         }}
                       >
-                        <Ionicons name={iconForType(item.type)} size={18} color={unread ? theme.colors.primaryInk : theme.colors.textMuted} />
+                        <Ionicons name={iconForType(item.type)} size={18} color={unread ? theme.colors.onPrimary : theme.colors.textMuted} />
                       </View>
                       <View style={{ flex: 1, gap: 4 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 7 }}>
-                          <Text variant="bodyStrong" tone="brand" style={{ flex: 1 }}>
+                          <Text variant="bodyStrong" tone="brand" style={{ flex: 1, color: unread ? theme.colors.onPrimary : theme.colors.textBrand }}>
                             {item.title ?? item.type ?? 'DrivX update'}
                           </Text>
-                          {unread ? <View style={{ width: 7, height: 7, marginTop: 6, borderRadius: 4, backgroundColor: theme.colors.primary }} /> : null}
+                          {unread ? <View style={{ width: 7, height: 7, marginTop: 6, borderRadius: 4, backgroundColor: theme.colors.onPrimary }} /> : null}
                         </View>
-                        <Text variant="caption" tone="muted">{item.body ?? 'There is an update to your booking.'}</Text>
-                        <Text variant="overline" tone="faint" style={{ marginTop: 2 }}>{dateTime(item.createdAtMs)}</Text>
+                        <Text variant="caption" tone="muted" style={unread ? { color: theme.colors.onPrimary } : undefined}>{item.body ?? 'There is an update to your booking.'}</Text>
+                        <Text variant="overline" tone="faint" style={{ marginTop: 2, color: unread ? theme.colors.onPrimary : theme.colors.textFaint }}>{dateTime(item.createdAtMs)}</Text>
                         {unread ? (
                           <Pressable
                             accessibilityRole="button"
@@ -204,7 +204,7 @@ export function NotificationsInbox({
                             onPress={() => onMarkRead([item.id])}
                             style={{ alignSelf: 'flex-start', marginTop: 3, paddingVertical: 3, paddingRight: 8 }}
                           >
-                            <Text variant="label" tone="primary">
+                            <Text variant="label" tone={unread ? 'default' : 'primary'} style={unread ? { color: theme.colors.onPrimary } : undefined}>
                               {pendingId === item.id ? 'Saving…' : 'Mark as read'}
                             </Text>
                           </Pressable>

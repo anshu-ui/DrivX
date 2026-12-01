@@ -201,10 +201,10 @@ export function PlaceSearchPanel({
               paddingVertical: theme.spacing.sm,
               paddingHorizontal: theme.spacing.sm,
               borderRadius: theme.radius.sm,
-              backgroundColor: pressed
-                ? theme.colors.surfaceMuted
-                : isSelected
-                  ? theme.colors.primarySoft
+              backgroundColor: isSelected
+                ? theme.colors.primary
+                : pressed
+                  ? theme.colors.surfaceMuted
                   : 'transparent',
               opacity: busy ? 0.55 : 1,
             })}
@@ -212,20 +212,20 @@ export function PlaceSearchPanel({
             <Ionicons
               name={row.key === 'current' ? 'locate-outline' : 'location-outline'}
               size={16}
-              color={theme.colors.textBrand}
+              color={isSelected ? theme.colors.onPrimary : theme.colors.textBrand}
             />
             <View style={{ flex: 1 }}>
-              <Text variant="body" numberOfLines={1}>
+              <Text variant="body" numberOfLines={1} style={isSelected ? { color: theme.colors.onPrimary } : undefined}>
                 {row.primary}
               </Text>
               {row.secondary ? (
-                <Text variant="caption" tone="muted" numberOfLines={1}>
+                <Text variant="caption" tone="muted" numberOfLines={1} style={isSelected ? { color: theme.colors.onPrimary } : undefined}>
                   {row.secondary}
                 </Text>
               ) : null}
             </View>
             {isSelected ? (
-              <Ionicons name="checkmark-circle" size={18} color={theme.colors.textBrand} />
+              <Ionicons name="checkmark-circle" size={18} color={theme.colors.onPrimary} />
             ) : null}
           </Pressable>
         );

@@ -136,8 +136,8 @@ export function SupportCenter({ role }: { role: LegalRole }) {
 
           {conversationTicket ? (
             <View style={{ borderRadius: theme.radius.md, backgroundColor: theme.colors.successSoft, padding: theme.spacing.sm, gap: 3 }}>
-              <Text variant="bodyStrong" tone="success">Connected to DrivX support</Text>
-              <Text variant="caption" tone="muted">Ticket {conversationTicket.id} · {conversationTicket.status.replace(/_/g, ' ')}</Text>
+              <Text variant="bodyStrong" style={{ color: theme.colors.onPrimary }}>Connected to DrivX support</Text>
+              <Text variant="caption" style={{ color: theme.colors.onPrimary }}>Ticket {conversationTicket.id} · {conversationTicket.status.replace(/_/g, ' ')}</Text>
             </View>
           ) : (
             <Text variant="caption" tone="muted">Your signed-in {ticketRole} account controls which trip records the assistant can see. Type HUMAN any time to ask for a person.</Text>
@@ -146,7 +146,7 @@ export function SupportCenter({ role }: { role: LegalRole }) {
           <View accessibilityLabel="DrivX support conversation" style={{ gap: theme.spacing.xs, paddingVertical: theme.spacing.xs }}>
             {conversationTurns.slice(-30).map((turn, index) => (
               <View key={`${index}-${turn.role}-${turn.content.slice(0, 16)}`} style={{ alignSelf: turn.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '94%', minWidth: 0, borderRadius: theme.radius.md, backgroundColor: turn.role === 'user' ? theme.colors.primarySoft : theme.colors.surfaceMuted, padding: theme.spacing.sm }}>
-                <Text variant="caption">{turn.content}</Text>
+                <Text variant="caption" style={turn.role === 'user' ? { color: theme.colors.onPrimary } : undefined}>{turn.content}</Text>
               </View>
             ))}
             {assistant.isPending ? <Text variant="caption" tone="muted">DrivX is replying…</Text> : null}
