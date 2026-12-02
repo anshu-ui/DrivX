@@ -70,7 +70,9 @@ export function PushPermissionGate({
         </Text>
         <Text style={{ color: colors.textMuted, fontFamily: fontFamily.text, fontSize: 15, lineHeight: 23 }}>
           {surface === 'driver'
-            ? 'Get trip offers, pickup reminders, trip status and dues when DrivX is closed. You can browse without alerts, but must enable push notifications before going online.'
+            ? Platform.OS === 'web'
+              ? 'Browser push alerts can show trip offers when this tab is inactive. Support varies by browser, so you can continue without them; keep DrivX open to receive offers.'
+              : 'Get trip offers, pickup reminders, trip status and dues when DrivX is closed. Enable push alerts before going online.'
             : 'Get booking confirmations, driver arrival and trip status when DrivX is closed. You can continue using DrivX without notifications and enable them later in settings.'}
         </Text>
         {missingWebKey ? (

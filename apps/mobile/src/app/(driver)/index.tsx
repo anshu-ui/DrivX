@@ -321,26 +321,30 @@ export default function DriverHome() {
               <Text variant="caption" tone="brand">How your earnings work</Text>
               <Text variant="caption" tone="muted">This is the customer’s fare estimate. After the trip, the final fare is calculated from the odometer; your remittance breakdown shows commission, the GST split, and the total to pay. TDS is currently disabled.</Text>
             </View>
-            <View style={{ flexDirection: 'row', gap: theme.spacing.sm }}>
-              <Button
-                label="Accept"
-                onPress={() => {
-                  setDispatchError(null);
-                  void respond.mutateAsync({ bookingId: offer.bookingId, decision: 'accept' }).catch((error) => setDispatchError(driverDispatchError(error)));
-                }}
-                loading={respond.isPending}
-                fullWidth
-              />
-              <Button
-                label="Decline"
-                appearance="secondary"
-                onPress={() => {
-                  setDispatchError(null);
-                  void respond.mutateAsync({ bookingId: offer.bookingId, decision: 'decline' }).catch((error) => setDispatchError(driverDispatchError(error)));
-                }}
-                loading={respond.isPending}
-                fullWidth
-              />
+            <View style={{ flexDirection: 'row', gap: theme.spacing.sm, minWidth: 0 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Button
+                  label="Accept"
+                  onPress={() => {
+                    setDispatchError(null);
+                    void respond.mutateAsync({ bookingId: offer.bookingId, decision: 'accept' }).catch((error) => setDispatchError(driverDispatchError(error)));
+                  }}
+                  loading={respond.isPending}
+                  fullWidth
+                />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Button
+                  label="Decline"
+                  appearance="secondary"
+                  onPress={() => {
+                    setDispatchError(null);
+                    void respond.mutateAsync({ bookingId: offer.bookingId, decision: 'decline' }).catch((error) => setDispatchError(driverDispatchError(error)));
+                  }}
+                  loading={respond.isPending}
+                  fullWidth
+                />
+              </View>
             </View>
           </Card>
         ))}

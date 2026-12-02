@@ -388,8 +388,18 @@ const locationFields = {
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
   accuracyMeters: z.number().min(0).max(100),
-  fixTimeMs: z.number().int().positive(),
-  headingDegrees: z.number().min(0).max(360).nullish(),
+  // Expo/browser location providers may report epoch milliseconds with a
+  // fractional part. Store a whole millisecond while still enforcing freshness.
+  fixTimeMs: z.number().finite().transform((value) => Math.trunc(value)).pipe(z.number().int().positive()),
+  // Older mobile builds can send 0 or -1 when the compass heading is unknown.
+  // Treat those provider sentinels as "no heading" so they never block duty
+  // availability or an otherwise valid GPS fix.
+  headingDegrees: z.preprocess(
+    (value) => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 360
+      ? value
+      : null,
+    z.number().positive().max(360).nullish(),
+  ),
   speedMps: z.number().min(0).max(200).nullish(),
 };
 

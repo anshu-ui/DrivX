@@ -17,6 +17,12 @@ const preferenceKey = (uid: string) => `drivx.driver.location.${uid}`;
 
 type LocationState = { uid: string; bookingId: string };
 
+function validHeadingDegrees(value: number | null): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 360
+    ? value
+    : null;
+}
+
 if (!TaskManager.isTaskDefined(DRIVER_LOCATION_TASK)) {
   TaskManager.defineTask(DRIVER_LOCATION_TASK, async ({ data, error }) => {
     if (error || !data) return;
@@ -40,9 +46,9 @@ if (!TaskManager.isTaskDefined(DRIVER_LOCATION_TASK)) {
         lat: fix.coords.latitude,
         lng: fix.coords.longitude,
         accuracyMeters: fix.coords.accuracy ?? 5_000,
-        headingDegrees: fix.coords.heading,
+        headingDegrees: validHeadingDegrees(fix.coords.heading),
         speedMps: fix.coords.speed,
-        fixTimeMs: fix.timestamp,
+        fixTimeMs: Math.trunc(fix.timestamp),
       });
     } catch (reason) {
       if (

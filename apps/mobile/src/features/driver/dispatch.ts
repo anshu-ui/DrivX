@@ -43,6 +43,14 @@ export type DriverOffer = {
   expiresAtMs: number;
 };
 
+function validHeadingDegrees(value: number | null): number | null {
+  // Providers use null, -1, and occasionally 0 when a heading is unavailable.
+  // The API accepts null for an unknown heading; don't send those sentinels.
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 360
+    ? value
+    : null;
+}
+
 async function readOffers(clients: FirebaseClients, uid: string): Promise<DriverOffer[]> {
   // Use the already-deployed driverUid/status/expiry ascending index. The
   // Firestore result is sorted newest-first locally for the driver's screen.
@@ -161,12 +169,16 @@ export function useSetDriverAvailability() {
       }
       if (user) await user.getIdToken(true);
       if (!user) throw new Error('Sign in to DrivX Captain before going online.');
-      const pushEnabled = await AsyncStorage.getItem(`drivx.push.enabled.driver.${user.uid}`) === 'true';
-      const pushGranted = Platform.OS === 'web'
-        ? typeof Notification !== 'undefined' && Notification.permission === 'granted'
-        : (await getPermissionsAsync()).granted;
-      if (!pushEnabled || !pushGranted) {
-        throw new Error('Enable trip push alerts in Account first. Driver offers and trip updates must be able to reach you when DrivX is closed.');
+      // Native drivers need push enabled for offers while the app is backgrounded.
+      // Web browsers cannot guarantee push support (notably iOS Safari unless
+      // installed as a PWA), and online offers are also delivered by the live
+      // Firestore listener while DrivX is open. Do not block browser dispatch.
+      if (Platform.OS !== 'web') {
+        const pushEnabled = await AsyncStorage.getItem(`drivx.push.enabled.driver.${user.uid}`) === 'true';
+        const pushGranted = (await getPermissionsAsync()).granted;
+        if (!pushEnabled || !pushGranted) {
+          throw new Error('Enable trip push alerts in Account first. Driver offers and trip updates must be able to reach you when DrivX is closed.');
+        }
       }
       const permission = await requestForegroundPermissionsAsync();
       if (permission.status !== 'granted') {
@@ -181,8 +193,8 @@ export function useSetDriverAvailability() {
         lat: fix.coords.latitude,
         lng: fix.coords.longitude,
         accuracyMeters: fix.coords.accuracy ?? 100,
-        fixTimeMs: fix.timestamp,
-        headingDegrees: fix.coords.heading,
+        fixTimeMs: Math.trunc(fix.timestamp),
+        headingDegrees: validHeadingDegrees(fix.coords.heading),
         speedMps: fix.coords.speed,
       });
     },
@@ -234,9 +246,9 @@ export function usePublishDriverLocation(online: boolean, bookingId: string | nu
             lat: latitude,
             lng: longitude,
             accuracyMeters: accuracy ?? 100,
-            headingDegrees: heading,
+            headingDegrees: validHeadingDegrees(heading),
             speedMps: speed,
-            fixTimeMs: position.timestamp,
+            fixTimeMs: Math.trunc(position.timestamp),
           }).catch(() => undefined).finally(() => { publishing = false; });
         },
         () => undefined,
@@ -267,9 +279,9 @@ export function usePublishDriverLocation(online: boolean, bookingId: string | nu
             lat: fix.coords.latitude,
             lng: fix.coords.longitude,
             accuracyMeters: fix.coords.accuracy ?? 100,
-            headingDegrees: fix.coords.heading,
+            headingDegrees: validHeadingDegrees(fix.coords.heading),
             speedMps: fix.coords.speed,
-            fixTimeMs: fix.timestamp,
+            fixTimeMs: Math.trunc(fix.timestamp),
           }).catch(() => undefined).finally(() => { publishing = false; });
         });
       }

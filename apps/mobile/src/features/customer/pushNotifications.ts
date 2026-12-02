@@ -64,15 +64,26 @@ async function registerToken(user: User, token: string, surface: NotificationSur
 }
 
 async function webMessagingAndToken(requestPermission: boolean, appRole: NotificationSurface): Promise<{ messaging: ReturnType<typeof getWebMessaging>; token: string }> {
-  if (!(await isWebMessagingSupported())) throw new Error('This browser does not support Firebase push notifications.');
   if (!('Notification' in globalThis)) throw new Error('This browser does not support notifications.');
+  if (!('serviceWorker' in navigator)) throw new Error('This browser cannot register the DrivX notification worker.');
+
+  // Start the permission prompt synchronously from the user's tap. Awaiting
+  // Firebase's async support probe first can consume browser user activation,
+  // causing browsers to suppress the prompt and leaving Go Online gated off.
   let permission = Notification.permission;
-  if (permission !== 'granted' && requestPermission) permission = await Notification.requestPermission();
+  const permissionRequest = permission !== 'granted' && requestPermission
+    ? Notification.requestPermission()
+    : Promise.resolve(permission);
+  const [messagingSupported, resolvedPermission] = await Promise.all([
+    isWebMessagingSupported(),
+    permissionRequest,
+  ]);
+  permission = resolvedPermission;
+  if (!messagingSupported) throw new Error('This browser does not support Firebase push notifications. Try Chrome, or add DrivX to your Home Screen in Safari on iPhone.');
   if (permission !== 'granted') throw new Error('Allow notifications in your browser settings, then try again.');
   const vapidKey = process.env.EXPO_PUBLIC_FIREBASE_VAPID_KEY
     || (window as Window & { DRIVX_FIREBASE_CONFIG?: { vapidKey?: string } }).DRIVX_FIREBASE_CONFIG?.vapidKey;
   if (!vapidKey) throw new Error('Web push is not configured yet. Add the Firebase Web Push public key and reload DrivX.');
-  if (!('serviceWorker' in navigator)) throw new Error('This browser cannot register the DrivX notification worker.');
   const workerPath = `/${appRole}/firebase-messaging-sw.js`;
   const registration = await navigator.serviceWorker.register(workerPath);
   await navigator.serviceWorker.ready;

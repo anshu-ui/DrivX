@@ -93,9 +93,11 @@ export function usePublishCustomerLocation(bookingId: string | undefined, enable
         lat: coords.latitude,
         lng: coords.longitude,
         accuracyMeters: accuracy,
-        headingDegrees: coords.heading ?? null,
+        headingDegrees: typeof coords.heading === 'number' && Number.isFinite(coords.heading) && coords.heading > 0 && coords.heading <= 360
+          ? coords.heading
+          : null,
         speedMps: coords.speed ?? null,
-        fixTimeMs: timestamp,
+        fixTimeMs: Math.trunc(timestamp),
       }).catch(() => undefined).finally(() => {
         lastSentAt = Date.now();
         publishing = false;
