@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Image, Linking, View } from 'react-native';
-import { avatarDownloadUrl } from '@drivx/firebase-client';
+import { avatarDownloadUrlForPath } from '@drivx/firebase-client';
 import type { AssignedDriverCard } from '@drivx/domain';
 import { Button, Card, Tag, Text, useTheme } from '@drivx/ui';
 import { firebase } from '../../lib/firebase';
@@ -28,17 +28,18 @@ function initials(name: string): string {
 
 export function DriverCardPanel({ driver }: { driver: AssignedDriverCard }) {
   const theme = useTheme();
-  const [photo, setPhoto] = useState<{ uid: string; url: string } | null>(null);
+  const [photo, setPhoto] = useState<{ uid: string; path: string; url: string } | null>(null);
 
   useEffect(() => {
-    if (!driver.photoPath) return undefined;
+    const path = driver.photoPath;
+    if (!path) return undefined;
     // The profile stores a storage *path*, so this customer's own session mints
     // the link to view it. Nothing that outlives this screen is left in the
     // database, and a face is not a bearer token.
     let active = true;
-    avatarDownloadUrl(firebase(), { uid: driver.uid })
+    avatarDownloadUrlForPath(firebase(), { uid: driver.uid, path })
       .then((url) => {
-        if (active) setPhoto({ uid: driver.uid, url });
+        if (active) setPhoto({ uid: driver.uid, path, url });
       })
       // No photo, or a read that failed: the initials carry the same identity,
       // and a missing thumbnail is not worth an error message on a trip screen.
@@ -49,7 +50,7 @@ export function DriverCardPanel({ driver }: { driver: AssignedDriverCard }) {
   }, [driver.uid, driver.photoPath]);
 
   // Keyed by uid so a card that changes driver cannot show the previous one's face.
-  const photoUri = photo?.uid === driver.uid ? photo.url : null;
+  const photoUri = photo?.uid === driver.uid && photo.path === driver.photoPath ? photo.url : null;
 
   const car = [driver.vehicle.make, driver.vehicle.model].filter(Boolean).join(' ');
   const rating =

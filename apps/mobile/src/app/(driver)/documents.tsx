@@ -343,8 +343,16 @@ export default function DriverDocuments() {
 
     const picked =
       from === 'camera'
-        ? await ImagePicker.launchCameraAsync({ quality: 0.7, allowsEditing: false })
-        : await ImagePicker.launchImageLibraryAsync({ quality: 0.7, allowsEditing: false });
+        ? await ImagePicker.launchCameraAsync({
+            mediaTypes: ['images'],
+            quality: 0.7,
+            allowsEditing: false,
+          })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.7,
+            allowsEditing: false,
+          });
     if (picked.canceled || picked.assets.length === 0) return;
 
     const [asset] = picked.assets;

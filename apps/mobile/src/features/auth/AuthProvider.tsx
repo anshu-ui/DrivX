@@ -13,6 +13,7 @@ import {
 import { isDeadSession, callFunction } from '@drivx/firebase-client';
 import { firebase, drivxAuth } from '../../lib/firebase';
 import { appSurface } from '../../lib/appSurface';
+import { syncDriverLocationTask } from '../driver/locationTask';
 
 export type AuthStatus = 'initializing' | 'signed_out' | 'signed_in';
 
@@ -383,7 +384,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const uid = firebase().auth.currentUser?.uid;
         if (uid) void AsyncStorage.setItem(profileDraftKey(uid), JSON.stringify(draft)).catch(() => undefined);
       },
-      signOut: () => drivxAuth().signOutUser(),
+      signOut: async () => {
+        try {
+          await syncDriverLocationTask(null, user?.uid);
+        } catch {
+          // Authentication must still end if the OS location service is already stopped.
+        }
+        await drivxAuth().signOutUser();
+      },
       bootstrapProfile,
       chooseSurface,
       refresh: async () => {

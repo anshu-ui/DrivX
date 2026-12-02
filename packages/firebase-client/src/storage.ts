@@ -93,3 +93,16 @@ export async function avatarDownloadUrl(
 ): Promise<string> {
   return getDownloadURL(ref(clients.storage, avatarPath(location)));
 }
+
+/** A download URL for a stored avatar path, restricted to that user's folder. */
+export async function avatarDownloadUrlForPath(
+  clients: FirebaseClients,
+  location: { uid: string; path: string },
+): Promise<string> {
+  const prefix = `avatars/${location.uid}/`;
+  const relativePath = location.path.startsWith(prefix) ? location.path.slice(prefix.length) : '';
+  if (!relativePath || relativePath.includes('/') || relativePath === '.' || relativePath === '..') {
+    throw new Error('This profile photo path is invalid.');
+  }
+  return getDownloadURL(ref(clients.storage, `${prefix}${relativePath}`));
+}

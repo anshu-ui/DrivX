@@ -100,7 +100,7 @@ function pricingRows(service: BookingOptionService, roundTrip: boolean): string[
   ];
 
   if (tiers.length > 0) {
-    rows.push(`Available packages: ${tiers.map((tier) => `${tier.label} — ${money(tier.packagePricePaise)}`).join(' · ')}.`);
+    rows.push(`Available packages: ${tiers.map((tier) => `${tier.label}${tier.includedKilometers > 0 ? ` / ${tier.includedKilometers} km included` : ''} — ${money(tier.packagePricePaise)}`).join(' · ')}.`);
   }
 
   if (terms.slabs.length === 0 && terms.perKmPaise !== null) {
@@ -108,7 +108,9 @@ function pricingRows(service: BookingOptionService, roundTrip: boolean): string[
       `${money(terms.perKmPaise)} per kilometre, taken over the road between your pickup and your drop-off.`,
     );
   } else if (tiers.length > 0) {
-    if (service.id === 'chauffeur_outstation' && roundTrip && tiers[0]!.includedKilometers === 0) {
+    if (service.id === 'chauffeur_daily' && roundTrip) {
+      rows.push(`Daily Driver is for your own car and covers customer-directed local stops. The selected package includes ${tiers[0]!.hours} hours and ${tiers[0]!.includedKilometers} km; extra distance is ${money(tiers[0]!.extraKmPaise)}/km and overtime is ${money(tiers[0]!.extraHourPaise / 60)}/minute.`);
+    } else if (service.id === 'chauffeur_outstation' && roundTrip && tiers[0]!.includedKilometers === 0) {
       rows.push(`Outstation round trip is charged by day package, not by kilometres. The trip duration is ${tiers[0]!.hours / 24} day${tiers[0]!.hours === 24 ? '' : 's'} for this selected package; overtime is ${money(tiers[0]!.extraHourPaise / 60)} per minute after the package hours.`);
     } else if (tiers[0]!.includedKilometers === 0 && tiers[0]!.extraKmPaise === 0) {
       rows.push(`Round trip is priced by time. It returns to the pickup location; overtime is ${money(tiers[0]!.extraHourPaise / 60)} per minute after the selected hours.`);
@@ -161,7 +163,9 @@ function knowledgeRows(service: BookingOptionService): string[] {
     'Nothing is charged when you book. You pay for the trip after it is done.',
     `A pickup needs at least ${MIN_LEAD_MS / 60_000} minutes’ notice.`,
     'Only a driver whose documents an operator has approved can take you.',
-    'A one-way fare covers your drop-off. If you want the driver to wait and bring you back, book it as a round trip.',
+    ...(service.id === 'chauffeur_daily'
+      ? ['Daily Driver uses your car for local stops during the package hours. Share any planned stops or instructions with the driver before the duty.']
+      : ['A one-way fare covers your drop-off. If you want the driver to wait and bring you back, book it as a round trip.']),
     'On a one-way drop, the driver’s meal and return travel are not included unless the quote explicitly lists them.',
     online > 0
       ? `${online} verified ${online === 1 ? 'driver is' : 'drivers are'} online for ${service.name} right now.`

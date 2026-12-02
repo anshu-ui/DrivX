@@ -20,10 +20,9 @@
       "userInterfaceStyle": "light",
       "bundleIdentifier": "in.drivx.app",
       "version": "1.0",
-      "buildNumber": "6",
+      "buildNumber": "8",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "DrivX shows your pickup point and shares your live trip while you are using the app.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Drivers only: DrivX streams your position to the customer while an assigned trip is active, and stops when the trip ends."
+        "NSLocationWhenInUseUsageDescription": "DrivX uses your location to set a pickup point and show your route while you use the app."
       }
     },
     "android": {

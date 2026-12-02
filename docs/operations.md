@@ -313,8 +313,8 @@ rather than hardcoded.
     model has a "Gap" row for this in `docs/data-model.md`.
 14. Trip-trace retention (Storage has no purge and the dispute window is undefined).
 15. Whether cash rides are recorded-only or collected-in-app once a policy exists.
-16. Cab/fleet licensing review before `cab_standard` and `cab_premium` are enabled — the schema is
-    ready and the spec explicitly forbids claiming a legal fleet operation before that review.
+16. Cab/fleet licensing review before `cab_premium` is enabled — the schema is ready and the spec
+    explicitly forbids claiming a legal fleet operation before that review.
 17. Fare settings in `pricingRules` are proposed pilot values, not a permanent public tariff. Local rates stay on the prior chart: one-way slabs through 40 km then ₹12/km; hourly packages ₹149/₹279/₹449/₹799/₹1,099 with ₹10/km extra and ₹120/hour overtime. Outstation one-way uses separate bands through 500 km and ₹10/km beyond the accepted quote; round trips use day packages through 11 days, ₹100/hour overtime and ₹200 per eligible night hour. Local night stays flat ₹150. The Admin Fare settings page lets an authorized Admin edit these values, configured tax, commission, night window and overtime grace. Routes beyond 500 km and trips beyond 11 days require Admin review. Existing bookings keep the price snapshot they accepted. No tax rate is assumed by default.
 18. Two `allow list` rules assume the field they test is present on every candidate (`serviceTypes`
     `enabled` at L212 and L215). A query that filters on that field works, but an *unfiltered*

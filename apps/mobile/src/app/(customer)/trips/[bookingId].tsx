@@ -124,13 +124,24 @@ export default function TripDetail() {
             </Text>
             <Text variant="body">{addressLine(booking.pickup)}</Text>
           </View>
-          <View style={{ gap: theme.spacing.xxs }}>
-            <Text variant="label" tone="muted">
-              Destination
-            </Text>
-            <Text variant="body">{addressLine(booking.destination)}</Text>
-          </View>
-          {booking.tripDirection === 'round_trip' ? (
+          {booking.serviceTypeId === 'chauffeur_daily' ? (
+            <View style={{ gap: theme.spacing.xxs }}>
+              <Text variant="label" tone="muted">Daily duty</Text>
+              <Text variant="body">Local stops in your own car</Text>
+            </View>
+          ) : (
+            <View style={{ gap: theme.spacing.xxs }}>
+              <Text variant="label" tone="muted">Destination</Text>
+              <Text variant="body">{addressLine(booking.destination)}</Text>
+            </View>
+          )}
+          {booking.serviceTypeId === 'chauffeur_daily' && booking.customerPreferences?.notes ? (
+            <View style={{ gap: theme.spacing.xxs }}>
+              <Text variant="label" tone="muted">Stops or instructions</Text>
+              <Text variant="body">{booking.customerPreferences.notes}</Text>
+            </View>
+          ) : null}
+          {booking.serviceTypeId !== 'chauffeur_daily' && booking.tripDirection === 'round_trip' ? (
             <Text variant="caption" tone="muted">
               Round trip — the driver comes back with you, so the fare is a package of hours.
             </Text>
@@ -192,14 +203,14 @@ export default function TripDetail() {
           <>
             <TripMapPanel
               pickup={booking.pickup}
-              destination={booking.destination}
+              destination={booking.serviceTypeId === 'chauffeur_daily' ? null : booking.destination}
               driverFix={driverFix}
               customerFix={customerFix}
               routeMode={['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? 'pickup' : 'trip'}
-              routePolyline={driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? 'pickup' : 'destination')
+              routePolyline={booking.serviceTypeId === 'chauffeur_daily' ? null : driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? 'pickup' : 'destination')
                 ? driverFix.routePolyline
                 : (['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? booking.pickupRoutePolyline : booking.routePolyline)}
-              title="Live driver map"
+              title={booking.serviceTypeId === 'chauffeur_daily' ? 'Live driver location' : 'Live driver map'}
             />
             {['assigned', 'driver_en_route', 'driver_arrived', 'trip_started', 'in_progress', 'destination_reached'].includes(booking.status) ? (
               <Card tone="inset" style={{ gap: theme.spacing.xxs }}>
@@ -287,13 +298,13 @@ export default function TripDetail() {
                 </Text>
               </View>
             ) : null}
-            {booking.estimatedDistanceMeters !== null ? (
-              <Text variant="caption" tone="muted">
-                Estimated route · {(booking.estimatedDistanceMeters / 1000).toFixed(1)} km
-                {booking.estimatedDurationSeconds !== null
-                  ? ` · ${Math.round(booking.estimatedDurationSeconds / 60)} min`
-                  : ''}
-              </Text>
+          {booking.serviceTypeId !== 'chauffeur_daily' && booking.estimatedDistanceMeters !== null ? (
+            <Text variant="caption" tone="muted">
+              Estimated route · {(booking.estimatedDistanceMeters / 1000).toFixed(1)} km
+              {booking.estimatedDurationSeconds !== null
+                ? ` · ${Math.round(booking.estimatedDurationSeconds / 60)} min`
+                : ''}
+            </Text>
             ) : null}
             {fare.items.map((item) => (
               <View

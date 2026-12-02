@@ -17,12 +17,14 @@ export { adminManageBooking, adminSetDriverAccountStatus, resetDriverOnboarding 
 export {
   publishDriverCardOnAssignmentEvent,
   publishDriverCardOnImportedBookingEvent,
+  syncDriverPhotoToAssignedTrips,
 } from './functions/driverCard';
 export { recordDriverDuePayment } from './functions/driverDues';
 export { flagDriverOnFirstUpload, flagDriverOnResubmission } from './functions/driverReview';
 export { manualAssign, publishDriverLocation, respondToAssignment, setAvailability, startTripApproach } from './functions/dispatch';
 export { acceptDutyTerms } from './functions/duty';
 export { driverGateway } from './functions/driverGateway';
+export { requestAccountDeletion, finalizeAccountDeletion, retryAccountDeletionJobs } from './functions/accountDeletion';
 export { beginDriverOnboarding, provisionNewAccount, provisionSelf, submitDriverApplication } from './functions/identity';
 export { createPaymentOrder, paymentWebhook } from './functions/payments';
 export { whatsappWebhook } from './functions/whatsappWebhook';

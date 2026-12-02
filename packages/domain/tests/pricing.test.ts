@@ -349,11 +349,11 @@ describe('hourly packages', () => {
     // prorated is ₹1.67 for that minute and ₹50 for half an hour.
     const oneMinute = computeFare(quote({ rule: hourlyRule(), packageTierId: 'h4', durationSeconds: 4 * HOUR + 60 }));
     expect(itemOf(oneMinute, 'duration').amountPaise).toBe(200);
-    expect(itemOf(oneMinute, 'duration').detail).toBe('1 min beyond 4 hours × ₹120/hr');
+    expect(itemOf(oneMinute, 'duration').detail).toBe('1 min beyond 4 hours × ₹2/min');
 
     const halfHour = computeFare(quote({ rule: hourlyRule(), packageTierId: 'h4', durationSeconds: 4 * HOUR + 30 * 60 }));
     expect(itemOf(halfHour, 'duration').amountPaise).toBe(6_000);
-    expect(itemOf(halfHour, 'duration').detail).toBe('30 min beyond 4 hours × ₹120/hr');
+    expect(itemOf(halfHour, 'duration').detail).toBe('30 min beyond 4 hours × ₹2/min');
 
     const ninety = computeFare(quote({ rule: hourlyRule(), packageTierId: 'h4', durationSeconds: 5.5 * HOUR }));
     expect(itemOf(ninety, 'duration').amountPaise).toBe(18_000);
@@ -757,6 +757,37 @@ describe('the metered fare', () => {
     expect(itemOf(final, 'duration').amountPaise).toBe(12_000);
     expect(final.subtotalPaise).toBe(71_900);
     expect(final.totalPaise).toBe(75_495);
+  });
+
+  it('prices Daily Driver package distance and minute-by-minute overtime on the same server fare engine', () => {
+    const dailyRule = hourlyRule({
+      id: 'ggn-chauffeur-daily',
+      serviceTypeId: 'chauffeur_daily',
+      packages: [tier({
+        id: 'd8', label: '8 hours', hours: 8, includedKilometers: 80,
+        packagePricePaise: 79_900, extraKmPaise: 1_000, extraHourPaise: 12_000,
+      })],
+    });
+
+    const quote = computeFare({
+      rule: dailyRule,
+      zoneId: 'zone-ggn-1',
+      distanceMeters: 81_000,
+      durationSeconds: 8 * HOUR + 3 * 60,
+      waitingMinutes: 0,
+      localStartHour: 11,
+      surgeMultiplier: 1,
+      packageTierId: 'd8',
+      kind: 'estimate',
+      nowMs: NOW,
+    });
+
+    expect(itemOf(quote, 'package').amountPaise).toBe(79_900);
+    expect(itemOf(quote, 'distance').amountPaise).toBe(1_000);
+    expect(itemOf(quote, 'duration').amountPaise).toBe(600);
+    expect(itemOf(quote, 'duration').detail).toContain('₹2/min');
+    expect(quote.subtotalPaise).toBe(81_500);
+    expect(quote.totalPaise).toBe(85_575);
   });
 
   it('is the same engine as the quote, so a running meter becomes the receipt at the drop', () => {

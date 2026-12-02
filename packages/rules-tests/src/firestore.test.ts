@@ -565,12 +565,9 @@ describe('catalogue and pricing', () => {
     );
     const ids = rows.docs.map((row) => row.id);
     // Checked by membership rather than an exact set: a customer's enabled query
-    // legitimately returns the catalogue the apps seed here too. `cab_standard`
-    // is seeded disabled by the app itself, so its absence is the rule working
-    // against real data rather than only against this suite's fixture.
+    // legitimately returns the catalogue the apps seed here too.
     expect(ids).toContain('svc-home');
     expect(ids).not.toContain('svc-cab');
-    expect(ids).not.toContain('cab_standard');
 
     const nosy = ctxFor(env, CUSTOMER_ONE, 'customer');
     await expectDenied(getDocs(query(collection(nosy.firestore(), 'serviceTypes'), limit(25))));

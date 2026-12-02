@@ -7,6 +7,7 @@ import {
   COLLECTIONS,
   cancelBookingInputSchema,
   commissionSnapshotFor,
+  driverSupportsServiceType,
   gstTypeForRoute,
   couponPreviewInputSchema,
   createBookingInputSchema,
@@ -160,7 +161,7 @@ async function countOnlineDrivers(zoneId: string, serviceTypeId: ServiceTypeId):
     (docSnap) =>
       docSnap.data().zoneId === zoneId &&
       Array.isArray(docSnap.data().serviceTypeIds) &&
-      (docSnap.data().serviceTypeIds as string[]).includes(serviceTypeId),
+      driverSupportsServiceType(docSnap.data().serviceTypeIds as ServiceTypeId[], serviceTypeId),
   ).length;
 }
 
@@ -425,6 +426,11 @@ async function deduplicatedResult(
 export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
   const caller = requireCustomer(request);
   const input = parseInput(createBookingInputSchema, request.data);
+  const userAccountRef = db().doc(`${COLLECTIONS.users}/${caller.uid}`);
+  const userAccount = await userAccountRef.get();
+  if (userAccount.exists && ['deletion_requested', 'deleted'].includes(String(userAccount.get('accountStatus')))) {
+    throw failedPrecondition('This account is being deleted and can no longer create bookings.');
+  }
   const customerProfile = await db().doc(`${COLLECTIONS.customerProfiles}/${caller.uid}`).get();
   const customerFullName = String(customerProfile.data()?.fullName ?? '').trim();
   if (customerFullName.length < 2) {
@@ -530,12 +536,16 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
   let rewardSnapshot = { couponCode: null as string | null, walletRedeemedPaise: 0, milesRedeemedPoints: 0, discountPaise: 0, customerPayablePaise: breakdown.totalPaise, driverSubsidyPaise: 0 };
   let concurrentReplay = false;
   await db().runTransaction(async (tx) => {
-    const [bookingExists, rewardSettings, rewardAccount, coupon, couponUse, walletLedger, milesLedger, couponLedger] = await Promise.all([
+    const [bookingExists, currentUserAccount, rewardSettings, rewardAccount, coupon, couponUse, walletLedger, milesLedger, couponLedger] = await Promise.all([
       tx.get(bookingRef),
+      tx.get(userAccountRef),
       tx.get(rewardConfigRef), tx.get(customerRewardRef), couponRef ? tx.get(couponRef) : Promise.resolve(null),
       couponUseRef ? tx.get(couponUseRef) : Promise.resolve(null), tx.get(walletLedgerRef), tx.get(milesLedgerRef), tx.get(couponLedgerRef),
     ]);
     if (bookingExists.exists) { concurrentReplay = true; return; }
+    if (['deletion_requested', 'deleted'].includes(String(currentUserAccount.get('accountStatus')))) {
+      throw failedPrecondition('This account is being deleted and can no longer create bookings.');
+    }
     if (walletLedger.exists || milesLedger.exists || couponLedger.exists) throw new HttpsError('already-exists', 'This booking key has already used rewards.');
     const cfg = rewardSettings.data() ?? {};
     const rewardsEnabled = cfg.enabled !== false;

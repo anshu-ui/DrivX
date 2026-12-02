@@ -492,9 +492,9 @@ differently.
 Spec §12 asks for reusable interfaces without claiming a fleet is legal to operate:
 
 - `ServiceTypeRecord.vehicleOwnership` is `own_car | fleet | operator`, and `supportsCabFleet`,
-  `requiresVerifiedDriver` and `enabled` are separate flags — `cab_standard` and `cab_premium`
-  already exist as documents with `enabled: false`, so enabling them is a data change plus the
-  pricing and dispatch work, not a schema migration.
+  `requiresVerifiedDriver` and `enabled` are separate flags. `cab_premium` remains a disabled
+  placeholder; enabling it is a data change plus the pricing and dispatch work, not a schema
+  migration.
 - `DriverProfileRecord.vehicleMake`/`vehicleModel`/`vehiclePlate` are the three free-text fields the
   customer's driver card is built from. They exist because "Safar aapka, driver hamara" means the car
   is the customer's, so a car is not a legal document to file — but a number plate is still how a

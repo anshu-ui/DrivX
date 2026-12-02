@@ -78,6 +78,7 @@ const hostingCallableNames = new Set([
   'getAdminDriverEarningsReport',
   'getTripInvoiceDownloadUrl',
   'getTripInvoiceArchive',
+  'requestAccountDeletion',
 ]);
 
 /**

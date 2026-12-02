@@ -106,18 +106,27 @@ export default function DriverTrip() {
             </Text>
             <Text variant="body">{addressLine(view.pickup)}</Text>
           </View>
-          <View style={{ gap: theme.spacing.xxs }}>
-            <Text variant="label" tone="muted">
-              Drop
-            </Text>
-            <Text variant="body">{addressLine(view.destination)}</Text>
-          </View>
+          {view.serviceTypeId === 'chauffeur_daily' ? (
+            <View style={{ gap: theme.spacing.xxs }}>
+              <Text variant="label" tone="muted">Daily duty</Text>
+              <Text variant="body">Local stops in the customer’s car</Text>
+            </View>
+          ) : (
+            <View style={{ gap: theme.spacing.xxs }}>
+              <Text variant="label" tone="muted">Drop</Text>
+              <Text variant="body">{addressLine(view.destination)}</Text>
+            </View>
+          )}
           {view.scheduledForMs ? (
             <Text variant="caption" tone="faint">
               Booked for {dateTime(view.scheduledForMs)}
             </Text>
           ) : null}
-          {view.tripDirection === 'round_trip' ? (
+          {view.serviceTypeId === 'chauffeur_daily' ? (
+            <Text variant="caption" tone="muted">
+              Full-day local duty in the customer’s car. The customer can give you stops and instructions in this booking.
+            </Text>
+          ) : view.tripDirection === 'round_trip' ? (
             <Text variant="caption" tone="muted">
               Round trip — you come back with the customer, so the fare is the package of hours.
             </Text>
@@ -127,6 +136,12 @@ export default function DriverTrip() {
               Outstation trip: the customer arranges your meals during the trip.
             </Text>
           ) : null}
+          {view.customerInstructions ? (
+            <View style={{ gap: theme.spacing.xxs }}>
+              <Text variant="label" tone="muted">Customer’s stops or instructions</Text>
+              <Text variant="body">{view.customerInstructions}</Text>
+            </View>
+          ) : null}
         </Card>
 
         {!started && view.estimate ? (
@@ -134,7 +149,7 @@ export default function DriverTrip() {
             <View style={{ gap: theme.spacing.xxs }}>
               <Text variant="overline" tone="brand">CUSTOMER QUOTE</Text>
               <Text variant="fare" tone="brand">{money(view.estimate.totalPaise)}</Text>
-              {view.estimatedDistanceMeters !== null ? (
+              {view.serviceTypeId !== 'chauffeur_daily' && view.estimatedDistanceMeters !== null ? (
                 <Text variant="caption" tone="muted">
                   Estimated route · {(view.estimatedDistanceMeters / 1000).toFixed(1)} km
                   {view.estimatedDurationSeconds !== null
@@ -170,15 +185,15 @@ export default function DriverTrip() {
 
         <TripMapPanel
           pickup={view.pickup}
-          destination={view.destination}
+          destination={view.serviceTypeId === 'chauffeur_daily' ? null : view.destination}
           driverFix={driverFix}
           customerFix={customerFix}
           routeMode={['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? 'pickup' : 'trip'}
-          routePolyline={driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? 'pickup' : 'destination')
+          routePolyline={view.serviceTypeId === 'chauffeur_daily' ? null : driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? 'pickup' : 'destination')
             ? driverFix.routePolyline
             : ['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? view.pickupRoutePolyline : view.routePolyline}
           driverTitle="Your live location"
-          title="Pickup and drop-off"
+          title={view.serviceTypeId === 'chauffeur_daily' ? 'Daily duty pickup' : 'Pickup and drop-off'}
         />
         {driverFix ? <Card tone="inset" style={{ gap: theme.spacing.xxs }}>
           <Text variant="bodyStrong" tone="brand">Your location is sharing for this trip</Text>

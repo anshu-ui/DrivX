@@ -78,10 +78,10 @@ function jpegDimensions(bytes: Buffer): { width: number; height: number; compone
   return null;
 }
 
-type PdfPhoto = { width: number; height: number; rgb: Buffer; alpha: Buffer | null };
+export type PdfPhoto = { width: number; height: number; rgb: Buffer; alpha: Buffer | null };
 
 /** Decode the public profile avatar formats accepted by driver onboarding. */
-function pdfPhoto(bytes: Buffer): PdfPhoto | null {
+export function decodePdfPhoto(bytes: Buffer): PdfPhoto | null {
   const jpeg = jpegDimensions(bytes);
   if (jpeg && jpeg.width > 0 && jpeg.height > 0 && jpeg.components === 3
     && jpeg.width <= 4096 && jpeg.height <= 4096 && jpeg.width * jpeg.height <= 4_000_000) {
@@ -163,7 +163,7 @@ function pdfPhoto(bytes: Buffer): PdfPhoto | null {
 type BookingPdfInput = {
   audience?: 'customer' | 'driver';
   reference: string; driverName: string; driverPhone: string; driverId: string;
-  vehicle: string; rating: string; pickup: string; destination: string; time: string;
+  vehicle: string; rating: string; pickup: string; destination: string; destinationLabel?: string; time: string;
   direction: string; fare: string;
   customerName?: string; customerPhone?: string;
   estimateBreakdown?: { lines: Array<{ label: string; amount: string; amountPaise: number }>; subtotal: string; tax: string; total: string };
@@ -180,7 +180,7 @@ type BookingPdfInput = {
 };
 
 function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
-  const image = photo ? pdfPhoto(photo) : null;
+  const image = photo ? decodePdfPhoto(photo) : null;
   const objects: Buffer[] = [];
   const pushObject = (content: Buffer | string): number => {
     objects.push(Buffer.isBuffer(content) ? content : Buffer.from(content, 'binary'));
@@ -340,7 +340,7 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
   content.push(`${colors.blue} RG 1.2 w 55 ${pageHeight - 478} 8 8 re S`);
   drawText('PICKUP', 76, 414, 6.5, true, 'muted');
   drawWrapped(input.pickup, 76, 431, 454, 8.2, 'ink', 2);
-  drawText('DROP-OFF', 76, 465, 6.5, true, 'muted');
+  drawText(input.destinationLabel ?? 'DROP-OFF', 76, 465, 6.5, true, 'muted');
   drawWrapped(input.destination, 76, 482, 454, 8.2, 'ink', 2);
   content.push(`${colors.border} RG 0.6 w 56 ${pageHeight - 501} m 539 ${pageHeight - 501} l S`);
   drawText(input.time, 56, 521, 7, false, 'muted');
@@ -457,7 +457,7 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
 }
 
 function emailHtml(input: {
-  customerName: string; reference: string; pickup: string; destination: string; time: string;
+  customerName: string; reference: string; pickup: string; destination: string; destinationLabel?: string; time: string;
   fare: string; driverName: string; driverPhone: string; driverId: string; vehicle: string;
   rating: string; photoUrl: string | null; tripUrl: string; direction: string;
 }): string {
@@ -469,7 +469,8 @@ function emailHtml(input: {
   const phone = input.driverPhone ? `<a href="tel:${html(input.driverPhone.replace(/[^\d+]/g, ''))}" style="color:#2563eb;text-decoration:none;">Call driver: ${html(input.driverPhone)}</a>` : 'Phone number available in your DrivX trip';
   const rating = input.rating ? `&nbsp;·&nbsp; <span style="color:#936c00;">&#9733; ${html(input.rating)}</span>` : '';
   const direction = html(input.direction);
-  const trip = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background:#f5f2ed;border-radius:16px;"><tr><td style="padding:18px 20px 12px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="font-size:11px;letter-spacing:.6px;color:#747b86;font-weight:bold;">YOUR TRIP &middot; ${html(input.reference)}</td><td align="right"><span style="display:inline-block;background:#e9f7ee;border-radius:12px;padding:5px 11px;color:#15803d;font-size:10px;font-weight:bold;">CONFIRMED</span></td></tr></table><div style="border-top:1px solid #dfdcd6;margin:13px 0 14px;"></div><div style="font-size:10px;letter-spacing:.5px;color:#737b86;font-weight:bold;">PICKUP</div><div style="font-size:14px;line-height:1.5;color:#17191e;padding:3px 0 12px;">${html(input.pickup)}</div><div style="font-size:10px;letter-spacing:.5px;color:#737b86;font-weight:bold;">DROP-OFF</div><div style="font-size:14px;line-height:1.5;color:#17191e;padding:3px 0 14px;">${html(input.destination)}</div><div style="border-top:1px solid #dfdcd6;padding-top:12px;font-size:11px;line-height:1.6;color:#5e6571;">${html(input.time)} &nbsp;&nbsp;|&nbsp;&nbsp; ${direction}</div></td></tr></table>`;
+  const destinationLabel = html(input.destinationLabel ?? 'DROP-OFF');
+  const trip = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background:#f5f2ed;border-radius:16px;"><tr><td style="padding:18px 20px 12px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="font-size:11px;letter-spacing:.6px;color:#747b86;font-weight:bold;">YOUR TRIP &middot; ${html(input.reference)}</td><td align="right"><span style="display:inline-block;background:#e9f7ee;border-radius:12px;padding:5px 11px;color:#15803d;font-size:10px;font-weight:bold;">CONFIRMED</span></td></tr></table><div style="border-top:1px solid #dfdcd6;margin:13px 0 14px;"></div><div style="font-size:10px;letter-spacing:.5px;color:#737b86;font-weight:bold;">PICKUP</div><div style="font-size:14px;line-height:1.5;color:#17191e;padding:3px 0 12px;">${html(input.pickup)}</div><div style="font-size:10px;letter-spacing:.5px;color:#737b86;font-weight:bold;">${destinationLabel}</div><div style="font-size:14px;line-height:1.5;color:#17191e;padding:3px 0 14px;">${html(input.destination)}</div><div style="border-top:1px solid #dfdcd6;padding-top:12px;font-size:11px;line-height:1.6;color:#5e6571;">${html(input.time)} &nbsp;&nbsp;|&nbsp;&nbsp; ${direction}</div></td></tr></table>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your DrivX ride is confirmed</title></head><body style="margin:0;padding:0;background:#f5f2ed;font-family:Arial,Helvetica,sans-serif;color:#15171b;-webkit-text-size-adjust:100%;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background:#f5f2ed;border-collapse:collapse;"><tr><td align="center" style="padding:26px 12px 30px;">
     <table role="presentation" width="640" cellspacing="0" cellpadding="0" style="width:100%;max-width:640px;border-collapse:separate;border-spacing:0;">
@@ -536,7 +537,8 @@ export async function buildCustomerAssignmentPdf(bookingId: string, booking: Dat
     : 'New driver';
   const serviceTypeId = value(booking.serviceTypeId);
   const tripDirection = booking.tripDirection === 'round_trip' ? 'Round trip' : 'One way';
-  const direction = serviceTypeId === 'chauffeur_outstation'
+  const dailyDuty = serviceTypeId === 'chauffeur_daily';
+  const direction = dailyDuty ? 'Daily Driver · local day duty' : serviceTypeId === 'chauffeur_outstation'
     ? `Outstation - ${tripDirection}`
     : serviceTypeId === 'chauffeur_hourly' ? 'Hourly package' : `In-city - ${tripDirection}`;
   const pdf = makePdf({
@@ -547,7 +549,8 @@ export async function buildCustomerAssignmentPdf(bookingId: string, booking: Dat
     vehicle: vehicleLabel,
     rating,
     pickup: placeLabel(booking.pickup),
-    destination: placeLabel(booking.destination),
+    destination: dailyDuty ? 'Local day duty · multiple customer-directed stops' : placeLabel(booking.destination),
+    destinationLabel: dailyDuty ? 'DAILY DUTY' : 'DROP-OFF',
     time: booking.scheduledForMs == null ? 'As soon as your driver reaches pickup' : readableDate(booking.scheduledForMs),
     direction,
     fare: amountInr(estimate.totalPaise),
@@ -581,7 +584,8 @@ export async function buildDriverAssignmentPdf(bookingId: string, booking: Data)
   const vehicleLabel = [vehicle.make, vehicle.model, vehicle.plate].map((part) => value(part)).filter(Boolean).join(' · ') || 'See your DrivX account';
   const serviceTypeId = value(booking.serviceTypeId);
   const tripDirection = booking.tripDirection === 'round_trip' ? 'Round trip' : 'One way';
-  const direction = serviceTypeId === 'chauffeur_outstation'
+  const dailyDuty = serviceTypeId === 'chauffeur_daily';
+  const direction = dailyDuty ? 'Daily Driver · local day duty' : serviceTypeId === 'chauffeur_outstation'
     ? `Outstation - ${tripDirection}`
     : serviceTypeId === 'chauffeur_hourly' ? 'Hourly package' : `In-city - ${tripDirection}`;
   const pdf = makePdf({
@@ -595,7 +599,8 @@ export async function buildDriverAssignmentPdf(bookingId: string, booking: Data)
     customerName: value(contact.fullName, 'DrivX customer'),
     customerPhone: /^\+\d{10,15}$/.test(value(contact.phoneE164)) ? value(contact.phoneE164) : 'Contact number available in your assigned trip',
     pickup: placeLabel(booking.pickup),
-    destination: placeLabel(booking.destination),
+    destination: dailyDuty ? 'Local day duty · multiple customer-directed stops' : placeLabel(booking.destination),
+    destinationLabel: dailyDuty ? 'DAILY DUTY' : 'DROP-OFF',
     time: booking.scheduledForMs == null ? 'As soon as your driver reaches pickup' : readableDate(booking.scheduledForMs),
     direction,
     fare: amountInr(estimate.totalPaise),
@@ -637,7 +642,9 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
   }
 
   const pickup = placeLabel(booking.pickup);
-  const destination = placeLabel(booking.destination);
+  const dailyDuty = value(booking.serviceTypeId) === 'chauffeur_daily';
+  const destination = dailyDuty ? 'Local day duty · multiple customer-directed stops' : placeLabel(booking.destination);
+  const destinationLabel = dailyDuty ? 'DAILY DUTY' : 'DROP-OFF';
   const customerName = value(profile.fullName, value(user.displayName, 'there'));
   const driverName = value(driver.fullName, 'Your DrivX driver');
   const driverPhone = value(driver.phoneE164);
@@ -662,7 +669,7 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
   const time = scheduledFor == null ? 'As soon as your driver reaches pickup' : readableDate(scheduledFor);
   const tripDirection = booking.tripDirection === 'round_trip' ? 'Round trip' : 'One way';
   const serviceTypeId = value(booking.serviceTypeId);
-  const direction = serviceTypeId === 'chauffeur_outstation'
+  const direction = dailyDuty ? 'Daily Driver · local day duty' : serviceTypeId === 'chauffeur_outstation'
     ? `Outstation - ${tripDirection}`
     : serviceTypeId === 'chauffeur_hourly'
       ? 'Hourly package'
@@ -697,6 +704,7 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
     rating: rating || 'New driver',
     pickup,
     destination,
+    destinationLabel,
     time,
     direction,
     fare,
@@ -709,7 +717,7 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
   const bodyText = [
     `Hi ${customerName},`, '',
     'Thank you for choosing DrivX. Your driver has been assigned, and we are ready to make your journey smooth and dependable.', '',
-    `Booking: ${reference}`, `Pickup: ${pickup}`, `Drop: ${destination}`, `Scheduled: ${time}`, `Estimated fare: ${fare}`, '',
+    `Booking: ${reference}`, `Pickup: ${pickup}`, `${dailyDuty ? 'Daily duty' : 'Drop'}: ${destination}`, `Scheduled: ${time}`, `Estimated fare: ${fare}`, '',
     `Driver: ${driverName}`, `Call: ${driverPhone || 'Phone number unavailable'}`, `Vehicle: ${vehicleLabel}`,
     '', 'Your driver identity has been verified by DrivX. Private identity document scans are not shared.',
     'The fare shown is an estimate. Any approved extra distance or time will appear in the final trip details. Payment is due after the trip is completed.',
@@ -729,7 +737,7 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
       to: [email],
       reply_to: CUSTOMER_CARE_CONTACTS.email,
       subject,
-      html: emailHtml({ customerName, reference, pickup, destination, time, fare, driverName, driverPhone, driverId, vehicle: vehicleLabel, rating, photoUrl, tripUrl, direction }),
+      html: emailHtml({ customerName, reference, pickup, destination, destinationLabel, time, fare, driverName, driverPhone, driverId, vehicle: vehicleLabel, rating, photoUrl, tripUrl, direction }),
       text: bodyText,
       attachments: [{ filename: `DrivX-${reference.replace(/[^a-zA-Z0-9_-]/g, '-')}-booking-confirmation.pdf`, content: pdf.toString('base64'), content_type: 'application/pdf' }],
       tags: [{ name: 'event', value: 'driver-assigned' }, { name: 'booking', value: deliveryId.slice(0, 32) }],
@@ -748,12 +756,13 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
 }
 
 function completionEmailHtml(input: {
-  name: string; reference: string; bookingId: string; pickup: string; destination: string;
+  name: string; reference: string; bookingId: string; pickup: string; destination: string; destinationLabel?: string;
   completedAt: string; distance: string; duration: string; fare: string;
   fareLines: Array<{ label: string; amount: string }>; tripUrl: string;
 }): string {
   const rows = input.fareLines.map((line) => `<tr><td style="padding:8px 0;border-bottom:1px solid #ece9e4;color:#545d69;font-size:12px;">${html(line.label)}</td><td align="right" style="padding:8px 0;border-bottom:1px solid #ece9e4;color:#202838;font-size:12px;">${html(line.amount)}</td></tr>`).join('');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your DrivX trip receipt</title></head><body style="margin:0;background:#f5f2ed;color:#17191e;font-family:Arial,Helvetica,sans-serif;padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="640" cellspacing="0" cellpadding="0" style="max-width:640px;width:100%;border-collapse:separate;border-spacing:0"><tr><td style="padding:0 0 18px;font-size:22px;font-weight:bold;color:#1b2b5b">DrivX <span style="float:right;font-size:10px;letter-spacing:1px;color:#737b86">TRIP RECEIPT</span></td></tr><tr><td style="background:#fff;border:1px solid #e1ded8;border-radius:20px;padding:24px"><div style="display:inline-block;background:#e9f7ee;color:#15803d;border-radius:20px;padding:6px 12px;font-size:10px;font-weight:bold">TRIP COMPLETED</div><h1 style="font-size:23px;line-height:1.25;margin:16px 0 8px">Your DrivX receipt is ready</h1><p style="font-size:14px;line-height:1.6;color:#596273;margin:0 0 18px">Hi ${html(input.name)}, thank you for riding with DrivX. Your final trip record and invoice are attached.</p><div style="background:#f5f2ed;border-radius:15px;padding:16px;margin-bottom:16px"><p style="margin:0 0 10px;font-size:11px;color:#697384"><b>BOOKING</b> &nbsp; ${html(input.reference)}<br><span style="font-size:10px">ID ${html(input.bookingId)}</span></p><p style="margin:0 0 8px;font-size:12px"><b>Pickup</b><br>${html(input.pickup)}</p><p style="margin:0 0 12px;font-size:12px"><b>Drop-off</b><br>${html(input.destination)}</p><p style="margin:0;border-top:1px solid #dfdcd6;padding-top:10px;font-size:11px;color:#596273">Completed ${html(input.completedAt)} · ${html(input.distance)} · ${html(input.duration)}</p></div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><td colspan="2" style="padding:0 0 8px;color:#1b2b5b;font-size:11px;font-weight:bold;letter-spacing:.6px">FINAL FARE</td></tr>${rows}<tr><td style="padding:12px 0 0;color:#17191e;font-size:14px;font-weight:bold">Amount recorded</td><td align="right" style="padding:12px 0 0;color:#20309a;font-size:18px;font-weight:bold">${html(input.fare)}</td></tr></table><p style="font-size:12px;line-height:1.6;color:#667085;margin:18px 0">The attached PDF includes the final fare breakdown and trip readings. The same final amount is available in your DrivX trip screen.</p><a href="${html(input.tripUrl)}" style="display:inline-block;background:#2563eb;color:#fff;border-radius:24px;padding:12px 20px;text-decoration:none;font-weight:bold;font-size:13px">View completed trip</a><p style="font-size:11px;line-height:1.6;color:#737b86;margin:22px 0 0">Need help? <a href="mailto:${html(CUSTOMER_CARE_CONTACTS.email)}" style="color:#2563eb">${html(CUSTOMER_CARE_CONTACTS.email)}</a> · ${CUSTOMER_CARE_CONTACTS.phones.map((phone) => html(phone.label)).join(' · ')}</p></td></tr><tr><td style="padding:16px 4px;font-size:10px;color:#858b95">DrivX · Your car. Your rules. Driver profile details are included where relevant; private identity document scans are not attached.</td></tr></table></td></tr></table></body></html>`;
+  const destinationLabel = html(input.destinationLabel ?? 'Drop-off');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your DrivX trip receipt</title></head><body style="margin:0;background:#f5f2ed;color:#17191e;font-family:Arial,Helvetica,sans-serif;padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="640" cellspacing="0" cellpadding="0" style="max-width:640px;width:100%;border-collapse:separate;border-spacing:0"><tr><td style="padding:0 0 18px;font-size:22px;font-weight:bold;color:#1b2b5b">DrivX <span style="float:right;font-size:10px;letter-spacing:1px;color:#737b86">TRIP RECEIPT</span></td></tr><tr><td style="background:#fff;border:1px solid #e1ded8;border-radius:20px;padding:24px"><div style="display:inline-block;background:#e9f7ee;color:#15803d;border-radius:20px;padding:6px 12px;font-size:10px;font-weight:bold">TRIP COMPLETED</div><h1 style="font-size:23px;line-height:1.25;margin:16px 0 8px">Your DrivX receipt is ready</h1><p style="font-size:14px;line-height:1.6;color:#596273;margin:0 0 18px">Hi ${html(input.name)}, thank you for riding with DrivX. Your final trip record and invoice are attached.</p><div style="background:#f5f2ed;border-radius:15px;padding:16px;margin-bottom:16px"><p style="margin:0 0 10px;font-size:11px;color:#697384"><b>BOOKING</b> &nbsp; ${html(input.reference)}<br><span style="font-size:10px">ID ${html(input.bookingId)}</span></p><p style="margin:0 0 8px;font-size:12px"><b>Pickup</b><br>${html(input.pickup)}</p><p style="margin:0 0 12px;font-size:12px"><b>${destinationLabel}</b><br>${html(input.destination)}</p><p style="margin:0;border-top:1px solid #dfdcd6;padding-top:10px;font-size:11px;color:#596273">Completed ${html(input.completedAt)} · ${html(input.distance)} · ${html(input.duration)}</p></div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><td colspan="2" style="padding:0 0 8px;color:#1b2b5b;font-size:11px;font-weight:bold;letter-spacing:.6px">FINAL FARE</td></tr>${rows}<tr><td style="padding:12px 0 0;color:#17191e;font-size:14px;font-weight:bold">Amount recorded</td><td align="right" style="padding:12px 0 0;color:#20309a;font-size:18px;font-weight:bold">${html(input.fare)}</td></tr></table><p style="font-size:12px;line-height:1.6;color:#667085;margin:18px 0">The attached PDF includes the final fare breakdown and trip readings. The same final amount is available in your DrivX trip screen.</p><a href="${html(input.tripUrl)}" style="display:inline-block;background:#2563eb;color:#fff;border-radius:24px;padding:12px 20px;text-decoration:none;font-weight:bold;font-size:13px">View completed trip</a><p style="font-size:11px;line-height:1.6;color:#737b86;margin:22px 0 0">Need help? <a href="mailto:${html(CUSTOMER_CARE_CONTACTS.email)}" style="color:#2563eb">${html(CUSTOMER_CARE_CONTACTS.email)}</a> · ${CUSTOMER_CARE_CONTACTS.phones.map((phone) => html(phone.label)).join(' · ')}</p></td></tr><tr><td style="padding:16px 4px;font-size:10px;color:#858b95">DrivX · Your car. Your rules. Driver profile details are included where relevant; private identity document scans are not attached.</td></tr></table></td></tr></table></body></html>`;
 }
 
 /** Sends an idempotent final invoice after the server records the completed trip. */
@@ -793,7 +802,9 @@ export async function sendCustomerCompletionEmail(bookingId: string, booking: Da
   const subtotal = amountInr(finalFare.subtotalPaise);
   const tax = amountInr(finalFare.taxPaise);
   const pickup = placeLabel(booking.pickup);
-  const destination = placeLabel(booking.destination);
+  const dailyDuty = value(booking.serviceTypeId) === 'chauffeur_daily';
+  const destination = dailyDuty ? 'Local day duty · multiple customer-directed stops' : placeLabel(booking.destination);
+  const destinationLabel = dailyDuty ? 'Daily duty' : 'Drop-off';
   const scheduled = readableDate(booking.scheduledForMs);
   const completedAt = readableDate(completedAtMs);
   const distanceMeters = Number(booking.actualDistanceMeters ?? 0);
@@ -816,7 +827,7 @@ export async function sendCustomerCompletionEmail(bookingId: string, booking: Da
   const rating = ratingAverage > 0 ? `${ratingAverage.toFixed(1)} (${Number(driver.ratingCount ?? 0)} ratings)` : 'New driver';
   const tripDirection = booking.tripDirection === 'round_trip' ? 'Round trip' : 'One way';
   const serviceType = value(booking.serviceTypeId);
-  const direction = serviceType === 'chauffeur_outstation' ? `Outstation · ${tripDirection}` : serviceType === 'chauffeur_hourly' ? 'Hourly package' : `In-city · ${tripDirection}`;
+  const direction = serviceType === 'chauffeur_daily' ? 'Daily Driver · local day duty' : serviceType === 'chauffeur_outstation' ? `Outstation · ${tripDirection}` : serviceType === 'chauffeur_hourly' ? 'Hourly package' : `In-city · ${tripDirection}`;
   const customerName = value(profile.fullName, value(user.displayName, 'there'));
   const tripUrl = `${PUBLIC_ORIGIN}/customer/trips?bookingId=${encodeURIComponent(bookingId)}`;
 
@@ -838,7 +849,7 @@ export async function sendCustomerCompletionEmail(bookingId: string, booking: Da
 
   const pdf = makePdf({
     reference, driverName, driverPhone, driverId, vehicle: vehicleLabel, rating,
-    pickup, destination, time: scheduled, direction, fare: total,
+    pickup, destination, destinationLabel: dailyDuty ? 'DAILY DUTY' : 'DROP-OFF', time: scheduled, direction, fare: total,
     receipt: {
       lines: fareLines,
       subtotal, tax, total,
@@ -858,7 +869,7 @@ export async function sendCustomerCompletionEmail(bookingId: string, booking: Da
     `Hi ${customerName},`, '',
     'Thank you for riding with DrivX. Your trip is complete and the final invoice PDF is attached.', '',
     `Booking reference: ${reference}`, `Booking ID: ${bookingId}`,
-    `Pickup: ${pickup}`, `Drop-off: ${destination}`, `Scheduled: ${scheduled}`, `Completed: ${completedAt}`,
+    `Pickup: ${pickup}`, `${destinationLabel}: ${destination}`, `Scheduled: ${scheduled}`, `Completed: ${completedAt}`,
     `${distance}; ${duration}; Odometer: ${odometer}`, `Payment: ${payment}`, '',
     ...fareLines.map((line) => `${line.label}: ${line.amount}`),
     `Subtotal: ${subtotal}`, `GST: ${tax}`, `Final fare: ${total}`, '',
@@ -876,7 +887,7 @@ export async function sendCustomerCompletionEmail(bookingId: string, booking: Da
       to: [email],
       reply_to: CUSTOMER_CARE_CONTACTS.email,
       subject: `Your DrivX trip receipt · ${reference} · ${total}`,
-      html: completionEmailHtml({ name: customerName, reference, bookingId, pickup, destination, completedAt, distance, duration, fare: total, fareLines: htmlRows, tripUrl }),
+      html: completionEmailHtml({ name: customerName, reference, bookingId, pickup, destination, destinationLabel, completedAt, distance, duration, fare: total, fareLines: htmlRows, tripUrl }),
       text,
       attachments: [{ filename: `DrivX-${reference.replace(/[^a-zA-Z0-9_-]/g, '-')}-final-invoice.pdf`, content: pdf.toString('base64'), content_type: 'application/pdf' }],
       tags: [{ name: 'event', value: 'trip-completed' }, { name: 'booking', value: deliveryId.slice(0, 32) }],

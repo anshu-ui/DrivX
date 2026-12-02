@@ -73,6 +73,7 @@ function RootStack() {
     >
       <Stack.Screen name="index" />
       <Stack.Screen name="sign-in" />
+      <Stack.Screen name="account-deletion" options={{ presentation: 'modal' }} />
       <Stack.Screen name="dev-sign-in" options={{ presentation: 'modal' }} />
       <Stack.Screen name="create-profile" options={{ presentation: 'modal' }} />
       <Stack.Screen name="(customer)" />

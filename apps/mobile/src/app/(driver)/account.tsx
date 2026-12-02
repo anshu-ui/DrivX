@@ -15,7 +15,7 @@ import {
   type PillTone,
 } from '@drivx/ui';
 import { DOCUMENT_LABELS, formatINR } from '@drivx/domain';
-import { avatarDownloadUrl } from '@drivx/firebase-client';
+import { avatarDownloadUrlForPath } from '@drivx/firebase-client';
 import { useSession } from '../../features/auth/AuthProvider';
 import {
   ACCESS_COPY,
@@ -33,6 +33,7 @@ import { LegalPanel } from '../../features/legal/LegalPanel';
 import { SurfaceSwitch } from '../../components/SurfaceSwitch';
 import { PushNotificationsCard } from '../../components/PushNotificationsCard';
 import { NotificationsInbox } from '../../components/NotificationsInbox';
+import { AccountDeletionSection } from '../../components/AccountDeletionSection';
 import { firebase } from '../../lib/firebase';
 
 const DOCUMENT_TONE: Record<string, PillTone> = {
@@ -130,7 +131,7 @@ export default function DriverAccount() {
     const path = profile?.photoPath;
     if (!uid || !path) return undefined;
     let active = true;
-    avatarDownloadUrl(firebase(), { uid })
+    avatarDownloadUrlForPath(firebase(), { uid, path })
       .then((url) => {
         if (active) setProfilePhoto({ uid, path, url });
       })
@@ -211,6 +212,8 @@ export default function DriverAccount() {
             </View>
           }
         />
+
+        <AccountDeletionSection />
 
         {unreadable ? (
           <StateView

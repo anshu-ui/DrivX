@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 import { bucket, db, epochMs, serverTimestamp } from './admin';
+import { decodePdfPhoto } from './bookingAssignmentEmail';
 import {
   RESEND_API_KEY,
   RESEND_FROM_EMAIL,
@@ -106,7 +108,7 @@ function invoiceSections(lines: string[]): Map<string, InvoiceRow[]> {
 }
 
 /** One-page trip invoice styled to match the DrivX booking confirmation PDFs. */
-function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, issuer: InvoiceIssuer, lines: string[]): Buffer {
+function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, issuer: InvoiceIssuer, lines: string[], driverPhoto?: Buffer): Buffer {
   const pageHeight = 842;
   const colors: Record<string, string> = {
     cream: '0.965 0.953 0.929', white: '1 1 1', ink: '0.09 0.10 0.13',
@@ -179,6 +181,20 @@ function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, i
   drawText('INVOICE NUMBER', 350, 157, 6.5, true, 'muted');
   drawText(invoiceNumber, 350, 172, 8.5, true, 'ink');
   drawText(invoiceDate, 350, 185, 6.5, false, 'muted');
+  const image = !driverInvoice && driverPhoto ? decodePdfPhoto(driverPhoto) : null;
+  if (image) {
+    const size = 34;
+    const x = 506;
+    const top = 149;
+    const y = pageHeight - top - size;
+    const scale = Math.max(size / image.width, size / image.height);
+    const drawWidth = image.width * scale;
+    const drawHeight = image.height * scale;
+    const drawX = x + (size - drawWidth) / 2;
+    const drawY = y + (size - drawHeight) / 2;
+    content.push(`q ${x} ${y} ${size} ${size} re W n ${drawWidth} 0 0 ${drawHeight} ${drawX} ${drawY} cm /Im1 Do Q`);
+    content.push(`${colors.border} RG 0.6 w ${x} ${y} ${size} ${size} re S`);
+  }
 
   const billToRows = driverInvoice
     ? [driverName || 'Driver', ...(customerName ? [`Customer: ${customerName}`] : [])]
@@ -211,7 +227,9 @@ function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, i
   });
 
   const pickup = tripValue('Pickup');
-  const dropoff = tripValue('Drop-off');
+  const dailyDuty = tripValue('Service') === 'Daily Driver';
+  const dropoff = dailyDuty ? 'Local day duty · multiple customer-directed stops' : tripValue('Drop-off');
+  const dropoffLabel = dailyDuty ? 'DAILY DUTY' : 'DROP-OFF';
   const pickupLines = wrap(pickup, 456, 8.2);
   const dropoffLines = wrap(dropoff, 456, 8.2);
   const metaPairs = ([
@@ -234,7 +252,7 @@ function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, i
   routeY += 13;
   routeY += drawWrapped(pickup, 76, routeY, 455, 8.2, 'ink', 11);
   routeY += 6;
-  drawText('DROP-OFF', 76, routeY, 6.2, true, 'muted');
+  drawText(dropoffLabel, 76, routeY, 6.2, true, 'muted');
   routeY += 13;
   routeY += drawWrapped(dropoff, 76, routeY, 455, 8.2, 'ink', 11);
   routeY += 7;
@@ -284,14 +302,34 @@ function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, i
   drawText(driverInvoice ? 'Keep this settlement statement for your trip records.' : 'Keep this invoice for your trip records.', 40, 822, 6, false, 'muted');
 
   const stream = Buffer.from(content.join('\n'), 'binary');
-  const objects = [
+  const objects: Array<Buffer | string> = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+    '',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>',
-    Buffer.concat([Buffer.from(`<< /Length ${stream.length} >>\nstream\n`, 'binary'), stream, Buffer.from('\nendstream', 'binary')]),
   ];
+  if (image) {
+    const imageData = image.rgb === driverPhoto ? driverPhoto! : deflateSync(image.rgb);
+    const imageFilter = image.rgb === driverPhoto ? '/DCTDecode' : '/FlateDecode';
+    const maskObject = image.alpha ? objects.length + 2 : null;
+    const imageObject = objects.length + 1;
+    const maskReference = maskObject ? `/SMask ${maskObject} 0 R ` : '';
+    const imageHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${imageFilter} ${maskReference}/Length ${imageData.length} >>\nstream\n`, 'binary');
+    objects.push(Buffer.concat([imageHeader, imageData, Buffer.from('\nendstream', 'binary')]));
+    if (image.alpha) {
+      const alphaData = deflateSync(image.alpha);
+      const alphaHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaData.length} >>\nstream\n`, 'binary');
+      objects.push(Buffer.concat([alphaHeader, alphaData, Buffer.from('\nendstream', 'binary')]));
+    }
+    const contentObject = objects.length + 1;
+    objects.push(Buffer.concat([Buffer.from(`<< /Length ${stream.length} >>\nstream\n`, 'binary'), stream, Buffer.from('\nendstream', 'binary')]));
+    objects[2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /Im1 ${imageObject} 0 R >> >> /Contents ${contentObject} 0 R >>`;
+  } else {
+    const contentObject = objects.length + 1;
+    objects.push(Buffer.concat([Buffer.from(`<< /Length ${stream.length} >>\nstream\n`, 'binary'), stream, Buffer.from('\nendstream', 'binary')]));
+    objects[2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents ${contentObject} 0 R >>`;
+  }
   const chunks: Buffer[] = [Buffer.from('%PDF-1.4\n%DrivX\n', 'binary')];
   const offsets = [0];
   let length = chunks[0]!.length;
@@ -311,16 +349,17 @@ function tripRouteRows(trip: Data): string[] {
   const completedAtMs = epochMs(trip.completedAtMs);
   const distanceMeters = Number(trip.distanceMeters ?? 0);
   const durationSeconds = Number(trip.durationSeconds ?? (startedAt === null || completedAtMs === null ? 0 : Math.max(0, (completedAtMs - startedAt) / 1000)));
+  const dailyDuty = text(trip.serviceType) === 'chauffeur_daily' || text(trip.serviceType) === 'Daily Driver';
   return [
     '## Trip details',
     `Pickup\t${text(trip.pickup, 'Not recorded')}`,
-    `Drop-off\t${text(trip.destination, 'Not recorded')}`,
+    `${dailyDuty ? 'Daily duty' : 'Drop-off'}\t${dailyDuty ? 'Local day duty · multiple customer-directed stops' : text(trip.destination, 'Not recorded')}`,
     ...(epochMs(trip.scheduledPickupAtMs) !== null ? [`Pickup time\t${dateLabel(trip.scheduledPickupAtMs)}`] : []),
     ...(startedAt !== null ? [`Trip started\t${dateLabel(startedAt)}`] : []),
     ...(completedAtMs !== null ? [`Trip completed\t${dateLabel(completedAtMs)}`] : []),
     ...(distanceMeters > 0 ? [`Distance\t${(distanceMeters / 1000).toFixed(1)} km`] : []),
     ...(durationSeconds > 0 ? [`Duration\t${Math.floor(durationSeconds / 60)} minutes`] : []),
-    ...(text(trip.serviceType) ? [`Service\t${text(trip.serviceType).replaceAll('_', ' ')}`] : []),
+    ...(text(trip.serviceType) ? [`Service\t${dailyDuty ? 'Daily Driver' : text(trip.serviceType).replaceAll('_', ' ')}`] : []),
     ...(text(trip.vehicle) ? [`Vehicle\t${text(trip.vehicle)}`] : []),
   ];
 }
@@ -705,7 +744,7 @@ export async function sendTripCompletionInvoices(bookingId: string, booking: Dat
     completedAtMs,
     distanceMeters: Number(booking.actualDistanceMeters ?? 0),
     durationSeconds,
-    serviceType: text(booking.serviceTypeId),
+    serviceType: text(booking.serviceTypeId) === 'chauffeur_daily' ? 'Daily Driver' : text(booking.serviceTypeId),
     vehicle: vehicleLabel,
   };
   const fareSnapshot = {
@@ -808,7 +847,22 @@ export async function sendTripCompletionInvoices(bookingId: string, booking: Dat
     `Driver net from customer total\t${INR(savedSettlement.netPaise ?? Math.max(0, fareTotalPaise - driverRemittancePaise))}`,
   ];
   const customerTitle = invoiceIssuer.businessName && invoiceIssuer.gstin ? 'CUSTOMER TRIP INVOICE' : 'CUSTOMER TRIP RECEIPT';
-  const customerPdf = invoicePdf(customerTitle, customerInvoiceNumber, dateLabel(savedCompletedAt), invoiceIssuer, customerLines);
+  const driverCardPhotoPath = text(driverCard.photoPath, text(driverProfile.photoUrl));
+  let driverPhoto: Buffer | undefined;
+  if (driverCardPhotoPath.startsWith(`avatars/${driverUid}/`)) {
+    try {
+      const photoFile = bucket().file(driverCardPhotoPath);
+      const [metadata] = await photoFile.getMetadata();
+      const contentType = text(metadata.contentType).toLowerCase();
+      const size = Number(metadata.size ?? 0);
+      if ((contentType === 'image/jpeg' || contentType === 'image/png') && size > 0 && size <= 2_000_000) {
+        [driverPhoto] = await photoFile.download();
+      }
+    } catch (error) {
+      console.warn(JSON.stringify({ level: 'warn', fn: 'sendTripCompletionInvoices', bookingId, outcome: 'driver_photo_unavailable', code: (error as { code?: unknown }).code ?? 'unknown' }));
+    }
+  }
+  const customerPdf = invoicePdf(customerTitle, customerInvoiceNumber, dateLabel(savedCompletedAt), invoiceIssuer, customerLines, driverPhoto);
   const driverPdf = invoicePdf('DRIVER SETTLEMENT INVOICE', driverInvoiceNumber, dateLabel(savedCompletedAt), invoiceIssuer, driverLines);
   if (customerPdf.length > 5_000_000 || driverPdf.length > 5_000_000) throw new Error('Trip invoice PDF exceeded the email attachment limit.');
   const customerPath = `trip-invoices/${bookingId}/customer-${customerInvoiceNumber}.pdf`;

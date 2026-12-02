@@ -5,6 +5,7 @@ import {
   COLLECTIONS,
   DRIVER_ON_DUTY_STATUSES,
   formatINR,
+  driverSupportsServiceType,
   hasAcceptedDutyTerms,
   OFFER_NEVER_EXPIRES_AT_MS,
   SUBCOLLECTIONS,
@@ -244,7 +245,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
   // driver. Keep them out of the ordinary fallback pool for this booking.
   if (preferredUid && preferredAssignment?.exists) offeredAlready.add(preferredUid);
   const preferredProfile = preferredUid && !preferredAssignment?.exists
-    ? waiting.find((profile) => profile.uid === preferredUid && profile.serviceTypeIds.includes(booking.serviceTypeId as ServiceTypeId))
+    ? waiting.find((profile) => profile.uid === preferredUid && driverSupportsServiceType(profile.serviceTypeIds, booking.serviceTypeId as ServiceTypeId))
     : undefined;
   const candidatePool = preferredProfile
     ? [preferredProfile, ...waiting.filter((profile) => profile.uid !== preferredUid)]

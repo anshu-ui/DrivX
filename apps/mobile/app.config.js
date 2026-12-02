@@ -3,10 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const variants = {
-  combined: { name: 'DrivX', suffix: 'app', scheme: 'drivx', surface: null },
-  customer: { name: 'DrivX Customer', suffix: 'customer', scheme: 'drivxcustomer', surface: 'customer' },
-  driver: { name: 'DrivX Driver', suffix: 'driver', scheme: 'drivxdriver', surface: 'driver' },
-  admin: { name: 'DrivX Admin', suffix: 'admin', scheme: 'drivxadmin', surface: 'admin' },
+  combined: { name: 'DrivX', suffix: 'app', scheme: 'drivx', surface: null, icon: './assets/icon.png' },
+  customer: { name: 'DrivX Customer', suffix: 'customer', scheme: 'drivxcustomer', surface: 'customer', icon: './assets/customer-logo.png', iconBackground: '#2563EB' },
+  driver: { name: 'DrivX Driver', suffix: 'driver', scheme: 'drivxdriver', surface: 'driver', icon: './assets/driver-logo.png', iconBackground: '#111827' },
+  admin: { name: 'DrivX Admin', suffix: 'admin', scheme: 'drivxadmin', surface: 'admin', icon: './assets/icon.png' },
 };
 
 module.exports = ({ config }) => {
@@ -32,12 +32,25 @@ module.exports = ({ config }) => {
   if (variant.surface !== 'driver') {
     delete iosInfoPlist.NSLocationAlwaysAndWhenInUseUsageDescription;
     delete iosInfoPlist.NSLocationAlwaysUsageDescription;
+    delete iosInfoPlist.NSCameraUsageDescription;
+    delete iosInfoPlist.NSPhotoLibraryUsageDescription;
+    delete iosInfoPlist.NSMicrophoneUsageDescription;
   }
   const plugins = [
     ...new Set([
       ...(base.plugins ?? []),
       ...(config.plugins ?? []),
+      './plugins/withFirebaseAnalyticsWithoutAdIdSupport',
       'expo-system-ui',
+      ['expo-image-picker', {
+        cameraPermission: variant.surface === 'driver'
+          ? 'DrivX uses your camera to let you take photos of your profile and upload vehicle or verification documents directly from the app.'
+          : false,
+        photosPermission: variant.surface === 'driver'
+          ? 'DrivX accesses your photo library so you can select and upload your profile picture, vehicle photos, and required verification documents.'
+          : false,
+        microphonePermission: false,
+      }],
       '@react-native-firebase/app',
       '@react-native-firebase/auth',
       '@react-native-firebase/analytics',
@@ -45,7 +58,7 @@ module.exports = ({ config }) => {
       ['expo-maps', { requestLocationPermission: true, locationPermission: 'DrivX uses your location to show pickup and active trip routes.' }],
       ...(variant.surface === 'driver' ? [[ 'expo-location', {
         locationWhenInUsePermission: 'DrivX uses your location to find nearby trips and show your live route while driving.',
-        locationAlwaysAndWhenInUsePermission: 'DrivX shares your location in the background only while you are online or carrying an active trip.',
+        locationAlwaysAndWhenInUsePermission: 'DrivX shares your live location with your customer while an assigned booking is active, even when the app is in the background. Sharing stops when the booking ends.',
         isAndroidBackgroundLocationEnabled: true,
         isAndroidForegroundServiceEnabled: true,
         isIosBackgroundLocationEnabled: true,
@@ -69,6 +82,14 @@ module.exports = ({ config }) => {
   return {
     ...base,
     ...config,
+    icon: variant.icon,
+    splash: {
+      ...base.splash,
+      ...config.splash,
+      ...(variant.surface === 'customer' || variant.surface === 'driver'
+        ? { image: variant.icon }
+        : {}),
+    },
     name: variant.name,
     slug: 'drivx',
     scheme: variant.scheme,
@@ -77,7 +98,12 @@ module.exports = ({ config }) => {
       ...config.ios,
       bundleIdentifier: bundle,
       googleServicesFile: `./firebase/ios/${key}/GoogleService-Info.plist`,
-      infoPlist: iosInfoPlist,
+      infoPlist: {
+        ...iosInfoPlist,
+        // DrivX uses analytics for fixed screen names, not ad attribution.
+        // Also disable Firebase's optional on-device Google Ads conversion data.
+        GOOGLE_ADS_ON_DEVICE_CONVERSION_EVENT_DATA_ENABLED: false,
+      },
     },
     android: {
       ...base.android,
@@ -92,6 +118,13 @@ module.exports = ({ config }) => {
           ...config.android?.config?.googleMaps,
           apiKey: process.env.GOOGLE_MAPS_ANDROID_API_KEY || undefined,
         },
+      },
+      adaptiveIcon: {
+        ...base.android?.adaptiveIcon,
+        ...config.android?.adaptiveIcon,
+        ...(variant.surface === 'customer' || variant.surface === 'driver'
+          ? { foregroundImage: variant.icon, backgroundColor: variant.iconBackground }
+          : {}),
       },
     },
     plugins,

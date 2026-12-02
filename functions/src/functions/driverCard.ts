@@ -125,3 +125,33 @@ export const publishDriverCardOnImportedBookingEvent = onDocumentCreated(
     await publish(event.params.bookingId, event.data?.data());
   },
 );
+
+/** Keep active and historical trip cards in sync when a driver changes their public profile photo. */
+export const syncDriverPhotoToAssignedTrips = onDocumentUpdated(
+  { region: REGION, document: 'driverProfiles/{driverUid}' },
+  async (event) => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    if (!after || before?.photoUrl === after.photoUrl) return;
+
+    const driverUid = event.params.driverUid;
+    const photoPath = text(after.photoUrl);
+    const query = db().collection('bookings').where('assignedDriverUid', '==', driverUid).limit(400);
+    let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+    for (;;) {
+      const page = await (cursor ? query.startAfter(cursor) : query).get();
+      if (page.empty) return;
+      const batch = db().batch();
+      let updates = 0;
+      for (const booking of page.docs) {
+        const card = booking.get('driver') as { uid?: unknown; photoPath?: unknown } | null;
+        if (card?.uid !== driverUid || (text(card.photoPath) ?? null) === photoPath) continue;
+        batch.update(booking.ref, { 'driver.photoPath': photoPath });
+        updates += 1;
+      }
+      if (updates > 0) await batch.commit();
+      cursor = page.docs[page.docs.length - 1];
+      if (page.size < 400) return;
+    }
+  },
+);

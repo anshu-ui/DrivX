@@ -16,6 +16,7 @@ import { askAppSupportForCaller } from './whatsappProcessor';
 import { replySupportTicketForCaller } from './supportTickets';
 import { getAdminDriverEarningsReportForCaller, getDriverEarningsSummaryForCaller } from './driverEarnings';
 import { getTripInvoiceArchiveForCaller, getTripInvoiceDownloadUrlForCaller } from '../lib/tripInvoices';
+import { requestAccountDeletionForCaller } from './accountDeletion';
 
 const handlers = {
   acceptDutyTerms: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
@@ -74,6 +75,8 @@ const handlers = {
     getTripInvoiceDownloadUrlForCaller(callerFromVerifiedToken(uid, claims), data),
   getTripInvoiceArchive: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     getTripInvoiceArchiveForCaller(callerFromVerifiedToken(uid, claims), data),
+  requestAccountDeletion: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    requestAccountDeletionForCaller(callerFromVerifiedToken(uid, claims), data, claims),
   createTripTrackingShare: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     createTripTrackingShareForCaller(callerFromVerifiedToken(uid, claims), data),
 };
@@ -86,7 +89,7 @@ const driverActions = new Set(['claimDriverReferralCode', 'requestDriverRewardPa
 const adminActions = new Set(['manageRewardsAdmin', 'manageAdminAnnouncements', 'getAdminDriverEarningsReport']);
 // Device-token operations need a valid Firebase identity but are available to
 // both customer and driver accounts. Helpers scope writes to that token's uid.
-const selfServiceActions = new Set(['registerDeviceToken', 'unregisterDeviceToken', 'createTripTrackingShare', 'getTripInvoiceDownloadUrl', 'getTripInvoiceArchive', 'askAppSupport', 'replySupportTicket']);
+const selfServiceActions = new Set(['registerDeviceToken', 'unregisterDeviceToken', 'createTripTrackingShare', 'getTripInvoiceDownloadUrl', 'getTripInvoiceArchive', 'askAppSupport', 'replySupportTicket', 'requestAccountDeletion']);
 
 const httpStatus: Record<string, number> = {
   'invalid-argument': 400,

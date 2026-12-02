@@ -241,6 +241,7 @@ export default function CustomerHome() {
   const [carType, setCarType] = useState<CarType>('either');
   const [transmission, setTransmission] = useState<Transmission>('either');
   const [vehicleDescription, setVehicleDescription] = useState('');
+  const [dailyInstructions, setDailyInstructions] = useState('');
   // Customers see the full server quote immediately; they can still collapse it.
   const [showFareDetails, setShowFareDetails] = useState(true);
   const [showTerms, setShowTerms] = useState(false);
@@ -276,6 +277,7 @@ export default function CustomerHome() {
     if (previous.customerPreferences?.carType) setCarType(previous.customerPreferences.carType);
     if (previous.customerPreferences?.transmission) setTransmission(previous.customerPreferences.transmission);
     setVehicleDescription(previous.customerPreferences?.vehicleDescription ?? '');
+    setDailyInstructions(previous.customerPreferences?.notes ?? '');
     setSlot(initialSchedule.slot);
     setScheduledForMs(initialSchedule.scheduledForMs);
     setScheduleNotice(null);
@@ -320,6 +322,12 @@ export default function CustomerHome() {
     ? tierId
     : (tiers[0]?.id ?? null);
   const chosenTier = tiers.find((tier) => tier.id === packageTierId) ?? null;
+  const activeFareTerms = tripDirection === 'round_trip'
+    ? service?.roundTripTerms ?? service?.terms
+    : service?.terms;
+  const waitingSummary = activeFareTerms && activeFareTerms.waitChargePerMinutePaise > 0
+    ? `${activeFareTerms.includedWaitMinutes} minutes free waiting, then ${money(activeFareTerms.waitChargePerMinutePaise)}/min`
+    : 'Waiting follows the selected package rules';
 
   const effectivePickupId = pickupPicked?.key ?? pickupId ?? places[0]?.id ?? null;
   const effectiveDestinationId =
@@ -422,7 +430,7 @@ export default function CustomerHome() {
     { key: 'one_way', serviceId: 'chauffeur_own_car', direction: 'one_way', title: 'One Way', description: 'One-way city ride', icon: 'arrow-forward-outline' },
     { key: 'round_trip', serviceId: 'chauffeur_own_car', direction: 'round_trip', title: 'Round trip', description: 'Return to pickup', icon: 'git-compare-outline' },
     { key: 'outstation', serviceId: 'chauffeur_outstation', direction: 'one_way', title: 'Outstation', description: 'Intercity journey', icon: 'map-outline' },
-    { key: 'daily', serviceId: 'cab_standard', direction: 'one_way', title: 'Daily', description: 'Book by the day', icon: 'calendar-outline' },
+    { key: 'daily', serviceId: 'chauffeur_daily', direction: 'round_trip', title: 'Daily', description: 'Full-day driver for your own car', icon: 'calendar-outline' },
   ];
   const modeGap = theme.spacing.xs;
   const unavailableById = new Map(unavailable.map((row) => [row.id, row]));
@@ -430,7 +438,7 @@ export default function CustomerHome() {
   const outstationOffersRoundTrip = (outstationService?.roundTripTiers?.length ?? 0) > 0;
   const selectedMode = service?.id === 'chauffeur_outstation'
     ? 'outstation'
-    : service?.id === 'cab_standard'
+    : service?.id === 'chauffeur_daily'
       ? 'daily'
       : direction === 'round_trip'
         ? 'round_trip'
@@ -512,7 +520,9 @@ export default function CustomerHome() {
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text variant="label" tone="brand">Previous trip loaded</Text>
                   <Text variant="caption" tone="muted" numberOfLines={2}>
-                    {rebookQuery.data.booking.pickup?.label ?? 'Pickup'} → {rebookQuery.data.booking.destination?.label ?? 'Drop-off'}
+                    {rebookQuery.data.booking.serviceTypeId === 'chauffeur_daily'
+                      ? 'Daily Driver · full-day duty in your car'
+                      : `${rebookQuery.data.booking.pickup?.label ?? 'Pickup'} → ${rebookQuery.data.booking.destination?.label ?? 'Drop-off'}`}
                   </Text>
                 </View>
               </View>
@@ -707,10 +717,10 @@ export default function CustomerHome() {
             {service ? <Tag label={service.driversOnline > 0 ? `${service.driversOnline} NEARBY` : 'LIVE AVAILABILITY'} tone={service.driversOnline > 0 ? 'success' : 'neutral'} /> : null}
           </View>
           <View style={{ gap: theme.spacing.xs }}>
-            {([
-              ['pickup', pickupName, 'Pickup'],
-              ['dropoff', destinationName, 'Where to?'],
-            ] as const).map(([end, value, fallback]) => (
+            {(selectedMode === 'daily'
+              ? ([['pickup', pickupName, 'Pickup']] as const)
+              : ([['pickup', pickupName, 'Pickup'], ['dropoff', destinationName, 'Where to?']] as const)
+            ).map(([end, value, fallback]) => (
               <Pressable
                 key={end}
                 accessibilityRole="button"
@@ -733,8 +743,8 @@ export default function CustomerHome() {
             ))}
           </View>
           <View style={{ height: wide ? 360 : 250, borderRadius: theme.radius.xl, overflow: 'hidden', position: 'relative', borderWidth: 1, borderColor: theme.colors.border }}>
-            <TripMapPanel pickup={pickup} destination={destination} title={pickup && destination ? 'Your route' : 'Gurugram map'} height={wide ? 360 : 250} compact />
-            {pickup && destination ? (
+            <TripMapPanel pickup={pickup} destination={selectedMode === 'daily' ? null : destination} title={pickup && destination ? 'Your route' : 'Gurugram map'} height={wide ? 360 : 250} compact />
+            {selectedMode !== 'daily' && pickup && destination ? (
               <View style={{ position: 'absolute', right: 12, bottom: 12, backgroundColor: theme.colors.surface, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderColor: theme.colors.border }}>
                 <Text variant="caption" tone="brand">Route ready · live fare below</Text>
               </View>
@@ -814,7 +824,23 @@ export default function CustomerHome() {
                   ) : null
                 }
               >
-                {tripDirection === 'round_trip' ? (
+                {selectedMode === 'daily' ? (
+                  <View style={{ gap: theme.spacing.xs }}>
+                    <Text variant="caption" tone="faint">A verified driver uses your own car for local stops during the selected duty package. The package includes the hours and kilometres shown below; extra km and overtime are charged at the displayed rates.</Text>
+                    <TextInput
+                      accessibilityLabel="Daily duty stops or instructions"
+                      placeholder="Optional stops or driver instructions"
+                      placeholderTextColor={theme.colors.textFaint}
+                      value={dailyInstructions}
+                      onChangeText={setDailyInstructions}
+                      maxLength={280}
+                      multiline
+                      textAlignVertical="top"
+                      style={{ minHeight: 78, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.md, paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm, color: theme.colors.text, backgroundColor: theme.colors.surface }}
+                    />
+                    <Text variant="caption" tone="faint">Optional · up to 280 characters</Text>
+                  </View>
+                ) : tripDirection === 'round_trip' ? (
                   <Text variant="caption" tone="faint">
                     {service?.id === 'chauffeur_outstation'
                       ? 'This outstation round trip returns to pickup. Select a day package; kilometres are not billed separately. The customer arranges the driver’s meals.'
@@ -853,13 +879,13 @@ export default function CustomerHome() {
                   </View>
                   <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
                     <SelectBox
-                      label={tripDirection === 'round_trip' ? service?.id === 'chauffeur_outstation' ? 'Package days' : 'Package hours' : 'Rental duration'}
+                      label={selectedMode === 'daily' ? 'Daily package' : tripDirection === 'round_trip' ? service?.id === 'chauffeur_outstation' ? 'Package days' : 'Package hours' : 'Rental duration'}
                       value={
                         chosenTier
                           ? tripDirection === 'round_trip'
                             ? service?.id === 'chauffeur_outstation'
                               ? `${Math.max(1, Math.round(chosenTier.hours / 24))} ${Math.round(chosenTier.hours / 24) === 1 ? 'day' : 'days'} · ${money(chosenTier.packagePricePaise)}`
-                              : `${chosenTier.hours} ${chosenTier.hours === 1 ? 'hour' : 'hours'} · ${money(chosenTier.packagePricePaise)}`
+                              : `${chosenTier.hours} ${chosenTier.hours === 1 ? 'hour' : 'hours'}${selectedMode === 'daily' ? ` · ${chosenTier.includedKilometers} km included` : ''} · ${money(chosenTier.packagePricePaise)}`
                             : `${chosenTier.hours} hours (${chosenTier.includedKilometers} km included)`
                           : 'By distance'
                       }
@@ -890,7 +916,7 @@ export default function CustomerHome() {
                       <Chip
                         key={tier.id}
                         title={tripDirection === 'round_trip'
-                          ? `${tier.label} · ${money(tier.packagePricePaise)}`
+                          ? `${tier.label}${selectedMode === 'daily' ? ` · ${tier.includedKilometers} km` : ''} · ${money(tier.packagePricePaise)}`
                           : `${tier.label} · ${tier.includedKilometers} km · ${money(tier.packagePricePaise)}`}
                         selected={packageTierId === tier.id}
                         onPress={() => {
@@ -1129,7 +1155,7 @@ export default function CustomerHome() {
                               transmission,
                               carType,
                               vehicleDescription: vehicleDescription.trim() || undefined,
-                              notes: null,
+                              notes: selectedMode === 'daily' ? dailyInstructions.trim() || null : null,
                             },
                             scheduledForMs,
                             packageTierId,
@@ -1193,6 +1219,12 @@ export default function CustomerHome() {
                     />
                   ) : null}
                 </View>
+
+                <Text variant="caption" tone="muted">
+                  {breakdown
+                    ? `Includes ${money(breakdown.taxPaise)} GST · ${waitingSummary}`
+                    : waitingSummary}
+                </Text>
 
                 {service ? (
                   <Pressable
@@ -1285,7 +1317,7 @@ export default function CustomerHome() {
                   </Card>
                 ) : null}
 
-                {outcome && !outcome.failed ? (
+                {selectedMode !== 'daily' && outcome && !outcome.failed ? (
                   <Text variant="caption" tone="muted">
                     Route distance · {(outcome.quote.distanceMeters / 1000).toFixed(1)} km
                     {outcome.quote.durationSeconds !== null

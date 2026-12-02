@@ -53,6 +53,7 @@ export type DriverTripView = {
   serviceTypeId: string | null;
   pickup: Place | null;
   destination: Place | null;
+  customerInstructions: string | null;
   routePolyline: string | null;
   pickupRoutePolyline: string | null;
   estimatedDistanceMeters: number | null;
@@ -90,13 +91,20 @@ function tripView(id: string, data: Record<string, unknown>): DriverTripView {
   const pricingSnapshot = data.pricingRuleSnapshot && typeof data.pricingRuleSnapshot === 'object'
     ? data.pricingRuleSnapshot as Record<string, unknown>
     : {};
+  const customerPreferences = data.customerPreferences && typeof data.customerPreferences === 'object'
+    ? data.customerPreferences as Record<string, unknown>
+    : {};
+  const serviceTypeId = typeof data.serviceTypeId === 'string' ? data.serviceTypeId : null;
   return {
     id,
     reference: typeof data.reference === 'string' ? data.reference : id,
     status: (typeof data.status === 'string' ? data.status : 'unknown') as BookingStatus,
-    serviceTypeId: typeof data.serviceTypeId === 'string' ? data.serviceTypeId : null,
+    serviceTypeId,
     pickup: placeOf(data.pickup),
     destination: placeOf(data.destination),
+    customerInstructions: serviceTypeId === 'chauffeur_daily' && typeof customerPreferences.notes === 'string'
+      ? customerPreferences.notes
+      : null,
     routePolyline: typeof data.routePolyline === 'string' ? data.routePolyline : null,
     pickupRoutePolyline: typeof eta?.routePolyline === 'string' ? eta.routePolyline : null,
     estimatedDistanceMeters: numberOrNull(data.estimatedDistanceMeters),

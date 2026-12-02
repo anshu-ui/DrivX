@@ -406,6 +406,10 @@ function geoPointFromPlace(value: unknown): { lat: number; lng: number } | null 
 
 /** Refresh traffic-aware ETA to pickup or drop at most every four minutes. */
 async function refreshDriverEta(booking: Record<string, unknown>, bookingId: string, origin: { lat: number; lng: number }, now: number): Promise<void> {
+  // A Daily Driver booking has several customer-chosen stops, not one drop-off
+  // destination. Keep pickup ETA while en route; do not publish a false ETA back
+  // to the stored pickup after the duty starts.
+  if (booking.serviceTypeId === 'chauffeur_daily' && ['trip_started', 'in_progress', 'destination_reached'].includes(String(booking.status))) return;
   const status = String(booking.status ?? '');
   const targetKind = status === 'driver_en_route'
     ? 'pickup'

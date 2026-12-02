@@ -51,6 +51,7 @@ export type BookingView = {
     transmission: Transmission | null;
     carType: CarType | null;
     vehicleDescription: string | null;
+    notes: string | null;
   } | null;
   preferredDriverName: string | null;
   createdAtMs: number | null;
@@ -279,7 +280,7 @@ function bookingView(snap: QueryDocumentSnapshot): BookingView {
     reference: text(data.reference) ?? snap.id,
     status: (text(data.status) ?? 'unknown') as BookingStatus,
     paymentStatus: text(data.paymentStatus) ?? 'unknown',
-    serviceTypeId: ['chauffeur_own_car', 'chauffeur_hourly', 'chauffeur_outstation', 'cab_standard', 'cab_premium'].includes(String(data.serviceTypeId))
+    serviceTypeId: ['chauffeur_own_car', 'chauffeur_hourly', 'chauffeur_daily', 'chauffeur_outstation', 'cab_premium'].includes(String(data.serviceTypeId))
       ? data.serviceTypeId as ServiceTypeId
       : null,
     packageTierId: estimate?.packageTierId ?? null,
@@ -291,6 +292,7 @@ function bookingView(snap: QueryDocumentSnapshot): BookingView {
         ? preferences.carType as CarType
         : null,
       vehicleDescription: text(preferences.vehicleDescription),
+      notes: text(preferences.notes),
     } : null,
     preferredDriverName: text(data.preferredDriverName),
     createdAtMs: toEpochMs(data.createdAtMs),

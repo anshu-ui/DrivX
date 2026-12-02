@@ -112,6 +112,23 @@ export type DispatchTripNeed = {
   serviceTypeId: ServiceTypeId;
 };
 
+/**
+ * Driver service labels are not booking restrictions for our chauffeur model:
+ * the customer supplies the car for hourly, Daily, and outstation work. An
+ * empty list means no restrictions were selected. Fleet cab service stays
+ * separate because it requires a DrivX-provided vehicle.
+ */
+export function driverSupportsServiceType(
+  serviceTypeIds: readonly ServiceTypeId[],
+  requested: ServiceTypeId,
+): boolean {
+  const chauffeurServices: readonly ServiceTypeId[] = [
+    'chauffeur_own_car', 'chauffeur_hourly', 'chauffeur_daily', 'chauffeur_outstation',
+  ];
+  if (!chauffeurServices.includes(requested)) return serviceTypeIds.includes(requested);
+  return serviceTypeIds.length === 0 || serviceTypeIds.some((id) => chauffeurServices.includes(id));
+}
+
 export const DISPATCH_REFUSALS = [
   'not_approved',
   'duty_terms',
@@ -134,7 +151,7 @@ export function profileRefusalFor(
 ): DispatchRefusal | null {
   if (facts.verificationStatus !== 'approved') return 'not_approved';
   if (facts.dutyTermsVersion !== termsVersion) return 'duty_terms';
-  if (!facts.serviceTypeIds.includes(request.serviceTypeId)) return 'service_type';
+  if (!driverSupportsServiceType(facts.serviceTypeIds, request.serviceTypeId)) return 'service_type';
   if (facts.availabilityState !== 'online') return 'offline';
   return null;
 }

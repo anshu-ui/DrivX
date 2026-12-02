@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Accuracy, requestBackgroundPermissionsAsync, requestForegroundPermissionsAsync, getCurrentPositionAsync } from 'expo-location';
+import { Accuracy, requestBackgroundPermissionsAsync, requestForegroundPermissionsAsync, getCurrentPositionAsync, watchPositionAsync } from 'expo-location';
 import { getPermissionsAsync } from 'expo-notifications';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -172,12 +172,6 @@ export function useSetDriverAvailability() {
       if (permission.status !== 'granted') {
         throw new Error('Location permission is required to go online and receive nearby trips.');
       }
-      if (Platform.OS !== 'web') {
-        const background = await requestBackgroundPermissionsAsync();
-        if (background.status !== 'granted') {
-          throw new Error('Allow DrivX location access all the time so trip offers and the customer live map keep working when your screen is locked.');
-        }
-      }
       const fix = await getCurrentPositionAsync({ accuracy: Accuracy.High });
       if (fix.coords.accuracy !== null && fix.coords.accuracy > 100) {
         throw new Error('GPS accuracy is too low. Move to an open area and try again.');
@@ -250,11 +244,51 @@ export function usePublishDriverLocation(online: boolean, bookingId: string | nu
       );
       return () => navigator.geolocation.clearWatch(watchId);
     }
-    void syncDriverLocationTask(
-      shouldShare && uid
-        ? { uid, bookingId: actualBookingId, online }
-        : null,
-    ).catch(() => undefined);
+    let active = true;
+    let watcher: { remove: () => void } | null = null;
+    let publishing = false;
+    void (async () => {
+      if (!shouldShare || !uid) {
+        await syncDriverLocationTask(null, uid);
+        return;
+      }
+
+      const foreground = await requestForegroundPermissionsAsync();
+      if (foreground.status === 'granted' && active) {
+        watcher = await watchPositionAsync({
+          accuracy: actualBookingId ? Accuracy.High : Accuracy.Balanced,
+          timeInterval: actualBookingId ? 5_000 : 15_000,
+          distanceInterval: actualBookingId ? 10 : 20,
+        }, (fix) => {
+          if (publishing || fix.coords.accuracy !== null && fix.coords.accuracy > 100) return;
+          publishing = true;
+          void callFunction(firebase(), 'publishDriverLocation', {
+            bookingId: actualBookingId,
+            lat: fix.coords.latitude,
+            lng: fix.coords.longitude,
+            accuracyMeters: fix.coords.accuracy ?? 100,
+            headingDegrees: fix.coords.heading,
+            speedMps: fix.coords.speed,
+            fixTimeMs: fix.timestamp,
+          }).catch(() => undefined).finally(() => { publishing = false; });
+        });
+      }
+
+      // Always/Background permission is requested only after the driver has an
+      // assigned job. Going online by itself uses foreground location only.
+      if (active && actualBookingId) {
+        const background = await requestBackgroundPermissionsAsync();
+        await syncDriverLocationTask(background.status === 'granted' && active
+          ? { uid, bookingId: actualBookingId }
+          : null);
+      } else {
+        await syncDriverLocationTask(null, uid);
+      }
+    })().catch(() => undefined);
+    return () => {
+      active = false;
+      watcher?.remove();
+    };
   }, [actualBookingId, online, shouldShare, uid]);
 }
 

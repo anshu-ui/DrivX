@@ -23,6 +23,7 @@ import { LegalPanel } from '../../features/legal/LegalPanel';
 import { SurfaceSwitch } from '../../components/SurfaceSwitch';
 import { PushNotificationsCard } from '../../components/PushNotificationsCard';
 import { NotificationsInbox } from '../../components/NotificationsInbox';
+import { AccountDeletionSection } from '../../components/AccountDeletionSection';
 
 const TRANSMISSION_LABEL: Record<Transmission, string> = {
   automatic: 'Automatic',
@@ -38,7 +39,7 @@ const TRANSMISSION_LABEL: Record<Transmission, string> = {
  */
 export default function CustomerAccount() {
   const theme = useTheme();
-  const { user, claims, signOut } = useSession();
+  const { user, claims, surface, signOut } = useSession();
   const profile = useCustomerProfile();
   const notifications = useNotifications('customer');
   const updateProfile = useUpdateProfile();
@@ -118,10 +119,15 @@ export default function CustomerAccount() {
               <Text variant="caption" tone="muted">
                 {user?.phoneNumber ?? 'Phone number unavailable'}
               </Text>
-              <StatusPill label={claims.role} tone={claims.admin ? 'brand' : 'info'} />
+              <StatusPill
+                label={claims.admin ? 'Admin' : surface === 'customer' ? 'Customer' : 'Driver'}
+                tone={claims.admin ? 'brand' : 'info'}
+              />
             </View>
           }
         />
+
+        <AccountDeletionSection />
 
         {profile.isError ? (
           <StateView

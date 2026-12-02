@@ -63,7 +63,7 @@ export function PushPermissionGate({
     <View style={{ flex: 1, minHeight: '100%', backgroundColor: colors.background, justifyContent: 'center', padding: 24 }}>
       <View style={{ width: '100%', maxWidth: 520, alignSelf: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.xl, padding: 26, gap: 14 }}>
         <View style={{ width: 54, height: 54, borderRadius: radius.lg, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.onPrimary, fontFamily: fontFamily.textExtraBold, fontSize: 26 }}>⌁</Text>
+          <Text style={{ color: colors.primaryInk, fontFamily: fontFamily.textExtraBold, fontSize: 26 }}>⌁</Text>
         </View>
         <Text style={{ color: colors.textBrand, fontFamily: fontFamily.textExtraBold, fontSize: 25, lineHeight: 32 }}>
           Turn on DrivX notifications

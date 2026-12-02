@@ -369,12 +369,12 @@ export default function CustomerHome() {
     { key: 'one_way', serviceId: 'chauffeur_own_car', direction: 'one_way', title: 'One Way', icon: 'arrow-forward-outline' },
     { key: 'round_trip', serviceId: 'chauffeur_own_car', direction: 'round_trip', title: 'Round Trip', icon: 'git-compare-outline' },
     { key: 'outstation', serviceId: 'chauffeur_outstation', direction: 'one_way', title: 'Outstation', icon: 'map-outline' },
-    { key: 'daily', serviceId: 'cab_standard', direction: 'one_way', title: 'Daily', icon: 'calendar-outline' },
+    { key: 'daily', serviceId: 'chauffeur_daily', direction: 'round_trip', title: 'Daily', icon: 'calendar-outline' },
   ];
   const unavailableById = new Map(unavailable.map((row) => [row.id, row]));
   const selectedMode = service?.id === 'chauffeur_outstation'
     ? 'outstation'
-    : service?.id === 'cab_standard'
+    : service?.id === 'chauffeur_daily'
       ? 'daily'
       : direction === 'round_trip'
         ? 'round_trip'

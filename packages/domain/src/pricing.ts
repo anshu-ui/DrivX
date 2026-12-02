@@ -388,7 +388,7 @@ export function computeFare(input: FareComputation): FareBreakdown {
         key: 'duration',
         label: 'Additional time',
         amountPaise: paise((extraMinutes * tier.extraHourPaise) / 60),
-        detail: `${extraMinutes} min beyond ${tier.hours} hours × ₹${rupeesLabel(tier.extraHourPaise)}/hr`,
+        detail: `${extraMinutes} min beyond ${tier.hours} hours × ₹${rupeesLabel(tier.extraHourPaise / 60)}/min`,
       });
     }
   } else if (rule.pricingModel === 'distance_slab') {

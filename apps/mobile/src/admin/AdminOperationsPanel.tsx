@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import { collection, doc, getDoc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { COLLECTIONS, formatINR } from '@drivx/domain';
+import { COLLECTIONS, driverSupportsServiceType, formatINR, type ServiceTypeId } from '@drivx/domain';
 import { callFunction, toEpochMs } from '@drivx/firebase-client';
 import { firebase } from '../lib/firebase';
 
@@ -163,7 +163,7 @@ export function AdminOperationsPanel({ onError }: { onError: (message: string) =
 
     {section === 'bookings' ? <Panel title="Bookings · live ledger" subtitle="Status, customer, assigned driver, fare and driver remittance collected state.">
       {bookings.length ? bookings.slice(0, 20).map((row) => {
-        const eligible = drivers.filter((driver) => driver.verification === 'approved' && driver.availability === 'online' && driver.zoneId === row.zoneId && driver.serviceTypeIds.includes(row.serviceTypeId));
+        const eligible = drivers.filter((driver) => driver.verification === 'approved' && driver.availability === 'online' && driverSupportsServiceType(driver.serviceTypeIds as ServiceTypeId[], row.serviceTypeId as ServiceTypeId));
         const canAssign = !row.driverUid && ['requested', 'searching_driver'].includes(row.status);
         return <View key={row.id} style={{ borderTopWidth: 1, borderTopColor: border, paddingTop: 12, gap: 6 }}>
           <Text style={{ color: ink, fontWeight: '900' }}>{row.reference} · {row.status.replaceAll('_', ' ')}</Text>

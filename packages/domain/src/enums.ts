@@ -198,8 +198,8 @@ export const IMMUTABLE_TRIP_EVENTS = TRIP_EVENT_TYPES;
 export const SERVICE_TYPE_IDS = [
   'chauffeur_own_car',
   'chauffeur_hourly',
+  'chauffeur_daily',
   'chauffeur_outstation',
-  'cab_standard',
   'cab_premium',
 ] as const;
 export type ServiceTypeId = (typeof SERVICE_TYPE_IDS)[number];
@@ -241,6 +241,7 @@ export type NightSurchargeMode = (typeof NIGHT_SURCHARGE_MODES)[number];
 export const ENABLED_SERVICE_TYPES: readonly ServiceTypeId[] = [
   'chauffeur_own_car',
   'chauffeur_hourly',
+  'chauffeur_daily',
   'chauffeur_outstation',
 ];
 
