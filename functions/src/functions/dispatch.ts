@@ -15,10 +15,11 @@ import {
   OFFER_NEVER_EXPIRES_AT_MS,
   type BookingStatus,
   type AssignedDriverCard,
+  type Place,
 } from '@drivx/domain';
 import { db, epochMs, rtdb, serverTimestamp } from '../lib/admin';
 import { CALLABLE_OPTIONS } from '../lib/config';
-import { offerTrip, workFactsFor } from '../lib/dispatch';
+import { estimateDriverPickupMetrics, offerTrip, workFactsFor } from '../lib/dispatch';
 import { measureRoute } from '../lib/routes';
 import { deliverInbox } from '../lib/notify';
 import { failedPrecondition, notFound, parseInput, permissionDenied } from '../lib/errors';
@@ -400,7 +401,15 @@ const locationFields = {
       : null,
     z.number().positive().max(360).nullish(),
   ),
-  speedMps: z.number().min(0).max(200).nullish(),
+  // Some device location providers use a negative value (commonly -1) to mean
+  // "speed unavailable". Normalize invalid telemetry to null so it cannot
+  // prevent a driver from going online or publishing a valid location.
+  speedMps: z.preprocess(
+    (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 200
+      ? value
+      : null,
+    z.number().min(0).max(200).nullish(),
+  ),
 };
 
 function geoPointFromPlace(value: unknown): { lat: number; lng: number } | null {
@@ -807,6 +816,7 @@ export const manualAssign = onCall(CALLABLE_OPTIONS, async (request) => {
   }
   const now = Date.now();
   const expiresAtMs = OFFER_NEVER_EXPIRES_AT_MS;
+  const pickupMetrics = await estimateDriverPickupMetrics(input.driverUid, booking.pickup as Place | null);
   await db().runTransaction(async (transaction) => {
     const [liveBooking, liveProfile, liveOffers, liveDues, liveBusyBookings] = await Promise.all([
       transaction.get(bookingRef), transaction.get(profileRef), transaction.get(offersQuery),
@@ -848,8 +858,11 @@ export const manualAssign = onCall(CALLABLE_OPTIONS, async (request) => {
     transaction.set(assignmentRef, {
       id: assignmentId, bookingId: input.bookingId, driverUid: input.driverUid,
       attempt: otherOffer.size + 1, status: 'offered', offeredAtMs: now, expiresAtMs,
-      respondedAtMs: null, declineReason: null, distanceToPickupMeters: null,
-      etaToPickupMinutes: null, strategy: 'manual_dispatch', assignedByUid: caller.uid,
+      respondedAtMs: null, declineReason: null,
+      distanceToPickupMeters: pickupMetrics.distanceToPickupMeters,
+      etaToPickupMinutes: pickupMetrics.etaToPickupMinutes,
+      pickupDistanceSource: pickupMetrics.pickupDistanceSource,
+      strategy: 'manual_dispatch', assignedByUid: caller.uid,
       reason: input.reason, createdAtMs: serverTimestamp(), updatedAtMs: serverTimestamp(),
     });
     transaction.update(bookingRef, {

@@ -276,13 +276,33 @@ export default function DriverHome() {
             <Text variant="overline" tone="primary">NEW TRIP · {offer.bookingReference}</Text>
             <Text variant="bodyStrong" tone="default">{offer.pickup} → {offer.destination}</Text>
             <Text variant="caption" tone="muted">
-              Pickup {offer.distanceToPickupMeters === null ? 'nearby' : `${(offer.distanceToPickupMeters / 1000).toFixed(1)} km away`} · offer stays open until accepted or declined
+              Pickup {offer.distanceToPickupMeters === null
+                ? 'distance unavailable'
+                : `${(offer.distanceToPickupMeters / 1000).toFixed(1)} km${offer.pickupDistanceSource === 'haversine_fallback' ? ' · straight-line approx.' : ''}`}
+              {' · '}{offer.etaToPickupMinutes === null ? 'drive ETA unavailable' : `about ${offer.etaToPickupMinutes} min to pickup`}
             </Text>
             {offer.estimate ? (
               <View style={{ borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceMuted, padding: theme.spacing.sm, gap: theme.spacing.xs }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
-                  <Text variant="label" tone="brand">Customer fare estimate</Text>
+                  <Text variant="label" tone="brand">Customer fare estimate · incl. GST</Text>
                   <Text variant="label" tone="brand">{formatINR(offer.estimate.totalPaise)}</Text>
+                </View>
+                <View style={{ borderRadius: theme.radius.sm, backgroundColor: theme.colors.primarySoft, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
+                  {offer.estimatedDriverNetPaise !== null ? (
+                    <>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
+                        <Text variant="bodyStrong" tone="brand">Estimated amount you keep</Text>
+                        <Text variant="bodyStrong" tone="brand">{formatINR(offer.estimatedDriverNetPaise)}</Text>
+                      </View>
+                      <Text variant="caption" tone="muted">
+                        Fare GST {money(offer.estimate.taxPaise)} · DrivX commission + GST {offer.estimatedCommissionPaise === null || offer.estimatedCommissionGstPaise === null
+                          ? 'unavailable'
+                          : money(offer.estimatedCommissionPaise + offer.estimatedCommissionGstPaise)}
+                      </Text>
+                    </>
+                  ) : (
+                    <Text variant="caption" tone="muted">Estimated payout is unavailable until the saved commission terms can be read.</Text>
+                  )}
                 </View>
                 {offer.estimatedDistanceMeters !== null ? (
                   <Text variant="caption" tone="muted">
@@ -302,7 +322,7 @@ export default function DriverHome() {
                   <Text variant="caption" tone="muted">Subtotal · tax</Text>
                   <Text variant="caption" tone="muted">{money(offer.estimate.subtotalPaise)} · {money(offer.estimate.taxPaise)}</Text>
                 </View>
-                <Text variant="caption" tone="faint">Estimate only · final fare is based on the verified pickup and drop-off odometer readings.</Text>
+                <Text variant="caption" tone="faint">Estimate only. Final amount may change with verified odometer readings, waiting time and other applicable trip charges.</Text>
               </View>
             ) : (
               <Text variant="caption" tone="muted">Fare estimate is unavailable right now. Review the quote in the trip details before starting.</Text>
@@ -317,10 +337,6 @@ export default function DriverHome() {
               </View>
             ) : null}
             <Text variant="caption" tone="muted">The final bill uses the odometer readings at pickup and drop-off.</Text>
-            <View style={{ borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceMuted, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
-              <Text variant="caption" tone="brand">How your earnings work</Text>
-              <Text variant="caption" tone="muted">This is the customer’s fare estimate. After the trip, the final fare is calculated from the odometer; your remittance breakdown shows commission, the GST split, and the total to pay. TDS is currently disabled.</Text>
-            </View>
             <View style={{ flexDirection: 'row', gap: theme.spacing.sm, minWidth: 0 }}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Button

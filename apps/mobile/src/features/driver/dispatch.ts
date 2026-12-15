@@ -18,11 +18,15 @@ import {
   COLLECTIONS,
   DUTY_TERMS,
   SUBCOLLECTIONS,
+  driverTripSplitFor,
+  readCommissionSnapshot,
   type FareBreakdown,
 } from '@drivx/domain';
 import { callFunction, FunctionCallError, type FirebaseClients } from '@drivx/firebase-client';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
+import { safeHeadingDegrees, safeSpeedMps } from '../../lib/locationTelemetry';
+import { trackAppHealthEvent } from '../../lib/analytics';
 import { syncDriverLocationTask } from './locationTask';
 
 export type DriverOffer = {
@@ -39,17 +43,14 @@ export type DriverOffer = {
   carType: string;
   transmission: string;
   distanceToPickupMeters: number | null;
+  etaToPickupMinutes: number | null;
+  pickupDistanceSource: 'google_routes' | 'haversine_fallback' | null;
+  estimatedDriverNetPaise: number | null;
+  estimatedCommissionPaise: number | null;
+  estimatedCommissionGstPaise: number | null;
   offeredAtMs: number;
   expiresAtMs: number;
 };
-
-function validHeadingDegrees(value: number | null): number | null {
-  // Providers use null, -1, and occasionally 0 when a heading is unavailable.
-  // The API accepts null for an unknown heading; don't send those sentinels.
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 360
-    ? value
-    : null;
-}
 
 async function readOffers(clients: FirebaseClients, uid: string): Promise<DriverOffer[]> {
   // Use the already-deployed driverUid/status/expiry ascending index. The
@@ -78,9 +79,17 @@ async function readOffers(clients: FirebaseClients, uid: string): Promise<Driver
       const pickup = trip.pickup as { label?: unknown } | null;
       const destination = trip.destination as { label?: unknown } | null;
       const estimate = (trip.estimate ?? null) as FareBreakdown | null;
-      const estimatedDistanceMeters = Number(trip.estimatedDistanceMeters);
-      const estimatedDurationSeconds = Number(trip.estimatedDurationSeconds);
-      const distanceToPickupMeters = Number(data.distanceToPickupMeters);
+      const commission = readCommissionSnapshot(trip.commission);
+      const estimatedSplit = estimate && commission ? driverTripSplitFor(estimate, commission) : null;
+      const numericOrNull = (value: unknown): number | null =>
+        typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+      const estimatedDistanceMeters = numericOrNull(trip.estimatedDistanceMeters);
+      const estimatedDurationSeconds = numericOrNull(trip.estimatedDurationSeconds);
+      const distanceToPickupMeters = numericOrNull(data.distanceToPickupMeters);
+      const etaToPickupMinutes = numericOrNull(data.etaToPickupMinutes);
+      const pickupDistanceSource = data.pickupDistanceSource === 'google_routes' || data.pickupDistanceSource === 'haversine_fallback'
+        ? data.pickupDistanceSource
+        : null;
       const notes = (trip.customerPreferences as { notes?: unknown } | null)?.notes;
       const preferences = (trip.customerPreferences ?? null) as { vehicleDescription?: unknown; carType?: unknown; transmission?: unknown } | null;
       return {
@@ -97,6 +106,11 @@ async function readOffers(clients: FirebaseClients, uid: string): Promise<Driver
         carType: typeof preferences?.carType === 'string' ? preferences.carType : 'either',
         transmission: typeof preferences?.transmission === 'string' ? preferences.transmission : 'either',
         distanceToPickupMeters: Number.isFinite(distanceToPickupMeters) ? distanceToPickupMeters : null,
+        etaToPickupMinutes,
+        pickupDistanceSource,
+        estimatedDriverNetPaise: estimatedSplit?.netPaise ?? null,
+        estimatedCommissionPaise: estimatedSplit?.commissionPaise ?? null,
+        estimatedCommissionGstPaise: estimatedSplit?.commissionGstPaise ?? null,
         offeredAtMs,
         expiresAtMs,
       } satisfies DriverOffer;
@@ -194,13 +208,17 @@ export function useSetDriverAvailability() {
         lng: fix.coords.longitude,
         accuracyMeters: fix.coords.accuracy ?? 100,
         fixTimeMs: Math.trunc(fix.timestamp),
-        headingDegrees: validHeadingDegrees(fix.coords.heading),
-        speedMps: fix.coords.speed,
+        headingDegrees: safeHeadingDegrees(fix.coords.heading),
+        speedMps: safeSpeedMps(fix.coords.speed),
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (_result, state) => {
+      if (state === 'online') trackAppHealthEvent('driver_online', 'success');
       await client.invalidateQueries({ queryKey: ['driverProfile', user?.uid ?? 'anon'] });
       await client.invalidateQueries({ queryKey: ['driverAccess', user?.uid ?? 'anon'] });
+    },
+    onError: (error, state) => {
+      if (state === 'online') trackAppHealthEvent('driver_online', 'failure', error);
     },
   });
 }
@@ -246,8 +264,8 @@ export function usePublishDriverLocation(online: boolean, bookingId: string | nu
             lat: latitude,
             lng: longitude,
             accuracyMeters: accuracy ?? 100,
-            headingDegrees: validHeadingDegrees(heading),
-            speedMps: speed,
+            headingDegrees: safeHeadingDegrees(heading),
+            speedMps: safeSpeedMps(speed),
             fixTimeMs: Math.trunc(position.timestamp),
           }).catch(() => undefined).finally(() => { publishing = false; });
         },
@@ -279,8 +297,8 @@ export function usePublishDriverLocation(online: boolean, bookingId: string | nu
             lat: fix.coords.latitude,
             lng: fix.coords.longitude,
             accuracyMeters: fix.coords.accuracy ?? 100,
-            headingDegrees: validHeadingDegrees(fix.coords.heading),
-            speedMps: fix.coords.speed,
+            headingDegrees: safeHeadingDegrees(fix.coords.heading),
+            speedMps: safeSpeedMps(fix.coords.speed),
             fixTimeMs: Math.trunc(fix.timestamp),
           }).catch(() => undefined).finally(() => { publishing = false; });
         });

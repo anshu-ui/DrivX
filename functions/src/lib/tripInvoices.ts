@@ -10,7 +10,7 @@ import {
   WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME,
   WHATSAPP_PHONE_NUMBER_ID,
 } from './config';
-import { CUSTOMER_CARE_CONTACTS, COMMISSION_TERMS, driverTripSplitFor, gstComponentsFor, gstTypeForRoute, readCommissionSnapshot } from '@drivx/domain';
+import { CUSTOMER_CARE_CONTACTS, COMMISSION_TERMS, DRIVX_COMPANY_NAME, DRIVX_GSTIN, driverTripSplitFor, gstComponentsFor, gstTypeForRoute, readCommissionSnapshot } from '@drivx/domain';
 import type { GstType } from '@drivx/domain';
 import type { Caller } from './guards';
 import { billableCompletion, configuredCommissionTerms } from './dues';
@@ -715,9 +715,10 @@ export async function sendTripCompletionInvoices(bookingId: string, booking: Dat
   const driverProfile = driverProfileSnapshot.data() ?? {};
   const driverUser = driverUserSnapshot.data() ?? {};
   const issuerData = issuerSnapshot.data() ?? {};
+  const configuredBusinessName = text(issuerData.businessName);
   const issuer: InvoiceIssuer = {
-    businessName: text(issuerData.businessName),
-    gstin: text(issuerData.gstin).toUpperCase(),
+    businessName: !configuredBusinessName || configuredBusinessName.toLowerCase() === 'drivx' ? DRIVX_COMPANY_NAME : configuredBusinessName,
+  gstin: text(issuerData.gstin, DRIVX_GSTIN).toUpperCase(),
     address: text(issuerData.address),
   };
   const customerEmail = text(customer.email, text(customerUser.email)).toLowerCase();

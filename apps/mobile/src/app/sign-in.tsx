@@ -9,6 +9,7 @@ import { type PhoneSession } from '@drivx/firebase-client';
 import { firebase, drivxAuth } from '../lib/firebase';
 import { BrandMark } from '../components/BrandMark';
 import { appSurface, isCombinedApp } from '../lib/appSurface';
+import { trackAppHealthEvent } from '../lib/analytics';
 
 type PhoneForm = { phone: string };
 
@@ -101,6 +102,7 @@ export default function SignIn() {
       // also receives Firebase's force-resend hint so the newest SMS is the
       // only code this screen accepts.
       const started = await drivxAuth().sendOtp(e164, undefined, { forceResend });
+      trackAppHealthEvent('otp_send', 'success');
       activeSessionRef.current = started;
       setSession(started);
       setStep('otp');
@@ -111,6 +113,7 @@ export default function SignIn() {
         }
       });
     } catch (err) {
+      trackAppHealthEvent('otp_send', 'failure', err);
       activeSessionRef.current = null;
       if (forceResend) {
         setSession(null);
@@ -161,9 +164,11 @@ export default function SignIn() {
     setError(null);
     try {
       await session.confirm(code.trim());
+      trackAppHealthEvent('otp_verify', 'success');
       // onAuthStateChanged owns the transition; this only waits for it.
       await refresh();
     } catch (err) {
+      trackAppHealthEvent('otp_verify', 'failure', err);
       const message = phoneAuthErrorMessage(err);
       if (isExpiredOtpSession(err)) {
         // Do not leave an expired verification ID active; the next attempt

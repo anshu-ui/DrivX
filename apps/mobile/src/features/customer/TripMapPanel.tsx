@@ -1,10 +1,11 @@
 import Constants from 'expo-constants';
-import { createElement } from 'react';
+import { createElement, useCallback, useEffect, useRef } from 'react';
 import { AppleMaps, GoogleMaps } from 'expo-maps';
 import { Platform, View } from 'react-native';
 import { Card, Text, useTheme } from '@drivx/ui';
 import type { Place } from '@drivx/domain';
 import type { LiveDriverFix } from './liveLocation';
+import { trackAppHealthEvent } from '../../lib/analytics';
 
 function coordinates(place: Place | null | undefined) {
   return place ? { latitude: place.location.lat, longitude: place.location.lng } : null;
@@ -36,6 +37,7 @@ export function TripMapPanel({
   compact?: boolean;
 }) {
   const theme = useTheme();
+  const nativeMapReportedRef = useRef(false);
   const pickupPoint = coordinates(pickup);
   const destinationPoint = coordinates(destination);
   const driverPoint = driverFix ? { latitude: driverFix.lat, longitude: driverFix.lng } : null;
@@ -69,6 +71,21 @@ export function TripMapPanel({
   const spread = Math.max(latitudeSpread, longitudeSpread);
   const zoom = spread < 0.012 ? 15 : spread < 0.04 ? 13 : spread < 0.12 ? 11 : spread < 0.5 ? 8 : 6;
   const extra = Constants.expoConfig?.extra as { mapsAndroidConfigured?: boolean } | undefined;
+  const reportNativeMapOutcome = useCallback((outcome: 'success' | 'failure', error?: string) => {
+    if (nativeMapReportedRef.current) return;
+    nativeMapReportedRef.current = true;
+    trackAppHealthEvent('map_load', outcome, error);
+  }, []);
+  useEffect(() => {
+    if (Platform.OS === 'web') return undefined;
+    if (Platform.OS === 'android' && !extra?.mapsAndroidConfigured) {
+      reportNativeMapOutcome('failure', 'map_key_missing');
+      return undefined;
+    }
+    const timeout = setTimeout(() => reportNativeMapOutcome('failure', 'map_load_timeout'), 20_000);
+    return () => clearTimeout(timeout);
+  }, [extra?.mapsAndroidConfigured, reportNativeMapOutcome]);
+
   const webMapUrl = pickupPoint && destinationPoint
     ? `https://maps.google.com/maps?saddr=${pickupPoint.latitude},${pickupPoint.longitude}&daddr=${destinationPoint.latitude},${destinationPoint.longitude}&output=embed`
     : `https://maps.google.com/maps?q=${centre.latitude},${centre.longitude}&z=${zoom}&output=embed`;
@@ -103,6 +120,7 @@ export function TripMapPanel({
             ...(customerPoint ? [{ id: 'customer', coordinates: customerPoint, title: customerFix?.stale ? 'Customer · last update is stale' : 'Customer', tintColor: theme.colors.primaryInk, systemImage: 'figure.walk' }] : []),
           ]}
           polylines={polylines}
+          onCameraMove={() => reportNativeMapOutcome('success')}
           uiSettings={{ compassEnabled: true, scaleBarEnabled: true }}
         />
       ) : Platform.OS === 'android' ? (
@@ -116,6 +134,7 @@ export function TripMapPanel({
             ...(customerPoint ? [{ id: 'customer', coordinates: customerPoint, title: customerFix?.stale ? 'Customer · last update is stale' : 'Customer', snippet: 'Live customer location' }] : []),
           ]}
           polylines={polylines}
+          onMapLoaded={() => reportNativeMapOutcome('success')}
           properties={{
             isMyLocationEnabled: false,
             mapStyleOptions: {

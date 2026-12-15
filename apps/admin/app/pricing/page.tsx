@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, getDocFromServer, limit, onSnapshot, query, serverTimestamp, setDoc, updateDoc, writeBatch, type DocumentData } from 'firebase/firestore';
-import { COLLECTIONS, COMMISSION_CONFIG_DOC, CUSTOMER_FARE_GST_RATE, formatINR } from '@drivx/domain';
+import { COLLECTIONS, COMMISSION_CONFIG_DOC, CUSTOMER_FARE_GST_RATE, DRIVX_COMPANY_NAME, DRIVX_GSTIN, formatINR } from '@drivx/domain';
 import { firebaseClients } from '../../lib/firebase';
 import { ConsoleHeader, StaffGate, describe, useReviewerSession } from '../../lib/staff-session';
 
@@ -24,8 +24,8 @@ export default function PricingPage() {
   const [pickupWaitFreeMinutes, setPickupWaitFreeMinutes] = useState('10');
   const [pickupWaitRupeesPerMinute, setPickupWaitRupeesPerMinute] = useState('2');
   const [commission, setCommission] = useState('13');
-  const [invoiceBusinessName, setInvoiceBusinessName] = useState('');
-  const [invoiceGstin, setInvoiceGstin] = useState('');
+  const [invoiceBusinessName, setInvoiceBusinessName] = useState(DRIVX_COMPANY_NAME);
+  const [invoiceGstin, setInvoiceGstin] = useState(DRIVX_GSTIN);
   const [invoiceAddress, setInvoiceAddress] = useState('');
   const [invoiceConfigLoaded, setInvoiceConfigLoaded] = useState(false);
   const [invoiceMessage, setInvoiceMessage] = useState<string | null>(null);
@@ -90,8 +90,11 @@ export default function PricingPage() {
     const offInvoice = onSnapshot(doc(db, COLLECTIONS.appConfig, 'invoice'), (snap) => {
       setInvoiceConfigLoaded(true);
       if (!snap.exists()) return;
-      setInvoiceBusinessName(String(snap.data().businessName ?? ''));
-      setInvoiceGstin(String(snap.data().gstin ?? ''));
+      const saved = snap.data();
+      const savedBusinessName = String(saved.businessName ?? '').trim();
+      const savedGstin = String(saved.gstin ?? '').trim();
+      setInvoiceBusinessName(!savedBusinessName || savedBusinessName.toLowerCase() === 'drivx' ? DRIVX_COMPANY_NAME : savedBusinessName);
+      setInvoiceGstin(savedGstin || DRIVX_GSTIN);
       setInvoiceAddress(String(snap.data().address ?? ''));
     }, (error) => {
       setInvoiceConfigLoaded(true);
@@ -406,10 +409,10 @@ export default function PricingPage() {
         </section>
         <section className="mt-5 rounded-card border border-line bg-surface p-5 shadow-card">
           <h2 className="text-lg font-semibold">Invoice issuer details</h2>
-          <p className="mt-1 text-sm text-ink-muted">{!invoiceConfigLoaded ? 'Loading saved issuer details…' : !invoiceBusinessName.trim() ? 'Add the registered legal business name. GSTIN can be left blank until issued; PDFs show the details that are saved here.' : !invoiceGstin.trim() ? 'Legal business name is saved. Add the GSTIN when it is issued; new PDFs will include the saved name and address meanwhile.' : 'Issuer name and GSTIN are saved. New trip PDFs and email attachments will show them.'}</p>
+          <p className="mt-1 text-sm text-ink-muted">{!invoiceConfigLoaded ? 'Loading saved issuer details…' : 'New customer and driver trip PDFs, email attachments and WhatsApp invoice PDFs use the issuer name and GSTIN below. Already-issued PDFs keep their original details.'}</p>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <label className="text-sm font-medium">Legal business name<input aria-label="Invoice issuer business name" maxLength={120} value={invoiceBusinessName} onChange={(event) => setInvoiceBusinessName(event.target.value)} className="mt-1 block w-full rounded-control border border-line bg-surface px-3 py-2" placeholder="Add when company is registered" /></label>
-            <label className="text-sm font-medium">GSTIN<input aria-label="Invoice issuer GSTIN" maxLength={15} autoCapitalize="characters" value={invoiceGstin} onChange={(event) => setInvoiceGstin(event.target.value.toUpperCase())} className="mt-1 block w-full rounded-control border border-line bg-surface px-3 py-2 uppercase" placeholder="15-character GSTIN" /></label>
+            <label className="text-sm font-medium">Legal business name<input aria-label="Invoice issuer business name" maxLength={120} value={invoiceBusinessName} onChange={(event) => setInvoiceBusinessName(event.target.value)} className="mt-1 block w-full rounded-control border border-line bg-surface px-3 py-2" /></label>
+            <label className="text-sm font-medium">GSTIN<input aria-label="Invoice issuer GSTIN" maxLength={15} autoCapitalize="characters" value={invoiceGstin} onChange={(event) => setInvoiceGstin(event.target.value.toUpperCase())} className="mt-1 block w-full rounded-control border border-line bg-surface px-3 py-2 uppercase" /></label>
             <label className="text-sm font-medium sm:col-span-2">Registered address<textarea aria-label="Invoice issuer registered address" maxLength={300} rows={2} value={invoiceAddress} onChange={(event) => setInvoiceAddress(event.target.value)} className="mt-1 block w-full rounded-control border border-line bg-surface px-3 py-2" placeholder="Registered business address" /></label>
           </div>
           <button type="button" onClick={() => void saveInvoiceIssuer()} disabled={busy === 'invoiceIssuer'} className="mt-4 rounded-control bg-accent px-4 py-2.5 text-sm font-semibold text-ink-on-brand disabled:opacity-50">{busy === 'invoiceIssuer' ? 'Saving…' : 'Save issuer details'}</button>

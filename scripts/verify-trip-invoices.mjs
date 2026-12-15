@@ -84,7 +84,7 @@ const driverUid = `invoice-driver-${randomUUID()}`;
 const customerEmail = `${customerUid}@example.test`;
 const driverEmail = `${driverUid}@example.test`;
 const customerPath = `trip-invoices/${bookingId}`;
-const issuer = { businessName: 'DrivX Test Private Limited', gstin: '07ABCDE1234F1Z5', address: 'New Delhi, India' };
+const issuer = { businessName: '', gstin: '', address: 'New Delhi, India' };
 const fare = {
   currency: 'INR',
   items: [{ key: 'slab_fare', label: 'Trip fare', amountPaise: 100_000 }],
@@ -160,7 +160,8 @@ try {
   assert.equal(invoice.customerEmail, customerEmail);
   assert.equal(invoice.driverEmail, driverEmail);
   assert.equal(invoice.customerTaxDetails.businessName, 'Audit Buyer Pvt Ltd');
-  assert.equal(invoice.issuer.businessName, issuer.businessName);
+  assert.equal(invoice.issuer.businessName, 'DRIVX MOBILITY AND TECHNOLOGY INDIA PRIVATE LIMITED');
+  assert.equal(invoice.issuer.gstin, '06AANCD3283E1ZN');
   assert.equal(invoice.settlement.totalDuePaise, 20_340);
   assert.equal(invoice.pdfStatus, 'ready');
   assert.equal(invoice.emailStatus, 'sent');
@@ -210,7 +211,8 @@ try {
     assert.ok(body.includes(side === 'customer' ? 'CUSTOMER TRIP INVOICE' : 'DRIVER SETTLEMENT INVOICE'));
     assert.ok(body.includes('DRX-AUDIT1'), `${side} PDF contains the booking reference`);
     assert.ok(body.includes(bookingId), `${side} PDF contains the booking ID`);
-    assert.ok(body.includes('07ABCDE1234F1Z5'), `${side} PDF contains the configured issuer GSTIN`);
+    assert.ok(body.includes('DRIVX MOBILITY AND TECHNOLOGY INDIA PRIVATE LIMITED'), `${side} PDF contains the registered issuer name`);
+    assert.ok(body.includes('06AANCD3283E1ZN'), `${side} PDF contains the registered issuer GSTIN`);
     assert.ok(body.includes('Gurugram') && body.includes('Faridabad'), `${side} PDF contains the route`);
     if (side === 'customer') assert.ok(body.includes('07AABCU9603R1ZM'), 'customer PDF includes buyer GSTIN');
     assert.ok(body.includes('Taxable fare subtotal'), `${side} PDF labels the taxable base clearly`);

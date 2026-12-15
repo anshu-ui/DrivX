@@ -4,7 +4,7 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { z } from 'zod';
 import { notificationPath } from '@drivx/domain';
 import { db, serverTimestamp, writeAuditLog } from '../lib/admin';
-import { REGION, WHATSAPP_ACCESS_TOKEN, WHATSAPP_MARKETING_TEMPLATE_NAME, WHATSAPP_PHONE_NUMBER_ID } from '../lib/config';
+import { REGION, WHATSAPP_ACCESS_TOKEN, WHATSAPP_MARKETING_TEMPLATE_LANGUAGE, WHATSAPP_MARKETING_TEMPLATE_NAME, WHATSAPP_PHONE_NUMBER_ID } from '../lib/config';
 import { failedPrecondition, parseInput } from '../lib/errors';
 import { requireAdminCaller, type Caller } from '../lib/guards';
 import { deliverInbox } from '../lib/notify';
@@ -29,7 +29,13 @@ type Audience = z.infer<typeof audienceSchema>;
 
 function configuredWhatsAppMarketingTemplateName(): string {
   const name = WHATSAPP_MARKETING_TEMPLATE_NAME.value().trim();
-  return name === 'NOT_CONFIGURED' ? '' : name;
+  return name.toUpperCase() === 'NOT_CONFIGURED' ? '' : name;
+}
+
+function safeWhatsAppErrorCode(error: unknown): string {
+  const raw = error instanceof Error ? error.message : '';
+  const code = raw.match(/^whatsapp_[a-z0-9_]{1,100}/i)?.[0];
+  return code ?? 'whatsapp_delivery_failed';
 }
 
 async function audienceUids(audience: Audience): Promise<string[]> {
@@ -84,6 +90,9 @@ export async function manageAdminAnnouncementsForCaller(caller: Caller, raw: unk
     const body = typeof source.body === 'string' ? source.body : '';
     const audience = audienceSchema.safeParse(source.audience);
     if (!title || !body || !audience.success) throw failedPrecondition('That announcement cannot be repeated because its content is incomplete.');
+    if (source.sendWhatsApp === true && !configuredWhatsAppMarketingTemplateName()) {
+      throw failedPrecondition('WhatsApp announcement delivery is not configured. Add the approved Meta marketing template name before repeating this send.');
+    }
     const ref = announcements.doc();
     const createdAtMs = Date.now();
     const record = {
@@ -132,7 +141,20 @@ export async function manageAdminAnnouncementsForCaller(caller: Caller, raw: unk
 
 /** Durable inbox write plus an opted-in FCM push; withdrawals clean up inbox copies. */
 export const adminAnnouncementCreated = onDocumentCreated(
-  { region: REGION, document: 'adminAnnouncements/{announcementId}', secrets: [WHATSAPP_ACCESS_TOKEN], retry: true, timeoutSeconds: 540, memory: '512MiB' },
+  {
+    region: REGION,
+    document: 'adminAnnouncements/{announcementId}',
+    secrets: [WHATSAPP_ACCESS_TOKEN],
+    retry: true,
+    timeoutSeconds: 540,
+    memory: '512MiB',
+    // Keep announcement fan-out inside this project's tight regional CPU quota.
+    // Recipients are already sent sequentially; one instance avoids a burst of
+    // parallel Meta requests and leaves capacity for trip-critical functions.
+    cpu: 'gcf_gen1',
+    concurrency: 1,
+    maxInstances: 1,
+  },
   async (event) => {
     const snapshot = event.data;
     if (!snapshot) return;
@@ -144,6 +166,9 @@ export const adminAnnouncementCreated = onDocumentCreated(
     let recipientCount = 0;
     let whatsappRecipientCount = 0;
     let whatsappFailureCount = 0;
+    let whatsappNoConsentCount = 0;
+    let whatsappNoPhoneCount = 0;
+    const whatsappFailureReasons: Record<string, number> = {};
     const sendApp = initial.sendApp !== false;
     const sendWhatsApp = initial.sendWhatsApp === true;
     const whatsappTemplateName = sendWhatsApp ? configuredWhatsAppMarketingTemplateName() : '';
@@ -194,16 +219,34 @@ export const adminAnnouncementCreated = onDocumentCreated(
           ]);
           const customerOptedIn = customer?.get('privacy.whatsappMarketingOptIn') === true;
           const driverOptedIn = driver?.get('whatsappMarketingOptIn') === true;
-          if (!customerOptedIn && !driverOptedIn) continue;
+          if (!customerOptedIn && !driverOptedIn) {
+            whatsappNoConsentCount += 1;
+            continue;
+          }
           const phone = String(account.get('phoneNumberE164') ?? customer?.get('contactPhoneE164') ?? (driverOptedIn ? driver?.get('phoneE164') : '') ?? '').trim();
-          if (!/^\+\d{10,15}$/.test(phone)) continue;
+          if (!/^\+\d{10,15}$/.test(phone)) {
+            whatsappNoPhoneCount += 1;
+            continue;
+          }
 
           // One opt-in recipient gets one copy even if a single account holds
           // both roles. Delivery records make a retried announcement idempotent.
           const deliveryId = createHash('sha256').update(`${event.params.announcementId}:${uid}:${phone}`).digest('hex');
           const deliveryRef = db().doc(`whatsappAnnouncementDeliveries/${deliveryId}`);
           const previous = await deliveryRef.get();
-          if (previous.get('status') === 'sent' || previous.get('status') === 'sending') continue;
+          if (previous.get('status') === 'sent') {
+            whatsappRecipientCount += 1;
+            continue;
+          }
+          if (previous.get('status') === 'sending') {
+            const startedAtMs = Number(previous.get('updatedAtMs') ?? 0);
+            if (startedAtMs > 0 && Date.now() - startedAtMs < 10 * 60 * 1000) {
+              // Keep the event retrying while another invocation owns this
+              // delivery. Returning success here could strand it as `sending`
+              // forever if the first invocation is interrupted.
+              throw new Error('WhatsApp announcement delivery is already in progress; retry after its lease.');
+            }
+          }
           await deliveryRef.set({
             id: deliveryId,
             announcementId: event.params.announcementId,
@@ -218,14 +261,16 @@ export const adminAnnouncementCreated = onDocumentCreated(
               phoneNumberId: whatsappPhoneNumberId,
               recipientE164: phone,
               templateName: whatsappTemplateName,
+              language: WHATSAPP_MARKETING_TEMPLATE_LANGUAGE.value().trim() || 'en',
               variables: [String(initial.title).slice(0, 80), String(initial.body).slice(0, 500)],
             });
             await deliveryRef.set({ status: 'sent', providerMessageId, sentAtMs: Date.now(), updatedAtMs: Date.now(), error: null }, { merge: true });
             whatsappRecipientCount += 1;
           } catch (error) {
-            const code = error instanceof Error ? error.message.match(/^whatsapp_[a-z0-9_]+/)?.[0] ?? 'whatsapp_delivery_failed' : 'whatsapp_delivery_failed';
+            const code = safeWhatsAppErrorCode(error);
             await deliveryRef.set({ status: 'failed', error: code, updatedAtMs: Date.now() }, { merge: true });
             whatsappFailureCount += 1;
+            whatsappFailureReasons[code] = (whatsappFailureReasons[code] ?? 0) + 1;
           }
         }
       }
@@ -238,9 +283,22 @@ export const adminAnnouncementCreated = onDocumentCreated(
     }
     await snapshot.ref.set({
       status: 'sent', recipientCount,
-      whatsappStatus: !sendWhatsApp ? 'not_requested' : whatsappFailureCount > 0 ? 'partial' : whatsappRecipientCount > 0 ? 'sent' : 'no_opted_in_recipients',
+      whatsappStatus: !sendWhatsApp
+        ? 'not_requested'
+        : whatsappFailureCount > 0 && whatsappRecipientCount > 0
+          ? 'partial'
+          : whatsappFailureCount > 0
+            ? 'failed'
+            : whatsappRecipientCount > 0
+              ? 'sent'
+              : targets.length > 0 && whatsappNoConsentCount === targets.length
+                ? 'no_opted_in_recipients'
+                : 'no_valid_recipients',
       whatsappRecipientCount,
       whatsappFailureCount,
+      whatsappNoConsentCount,
+      whatsappNoPhoneCount,
+      whatsappFailureReasons,
       processedAtMs: Date.now(), processedAt: serverTimestamp(),
     }, { merge: true });
   },

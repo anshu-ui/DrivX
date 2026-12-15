@@ -232,6 +232,8 @@ export type DriverAssignmentRecord = {
   /** Distance in metres from driver to pickup when offered. */
   distanceToPickupMeters: number | null;
   etaToPickupMinutes: number | null;
+  /** Identifies when the offered pickup distance is only a straight-line fallback. */
+  pickupDistanceSource?: 'google_routes' | 'haversine_fallback' | null;
   strategy: 'auto_dispatch' | 'manual_admin' | 'reassignment';
   assignedByUid: string | null;
 };

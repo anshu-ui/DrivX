@@ -76,6 +76,7 @@ const hostingCallableNames = new Set([
   'createTripTrackingShare',
   'getDriverEarningsSummary',
   'getAdminDriverEarningsReport',
+  'getOperationsMonitor',
   'getTripInvoiceDownloadUrl',
   'getTripInvoiceArchive',
   'requestAccountDeletion',

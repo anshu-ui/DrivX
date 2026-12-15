@@ -19,6 +19,7 @@ import { getMessaging as getWebMessaging, getToken as getWebToken, isSupported a
 import { callFunction } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
 import type { AppSurface } from '../../lib/appSurface';
+import { trackAppHealthEvent } from '../../lib/analytics';
 
 type NotificationSurface = Exclude<AppSurface, null>;
 const ANDROID_TRIP_CHANNEL_ID = 'drivx_trip_alerts';
@@ -123,10 +124,16 @@ async function currentDeviceToken(requestPermission: boolean, surface: Notificat
 
 /** Called only from the user's explicit Enable action in Account. */
 export async function enablePushNotifications(user: User, surface: NotificationSurface): Promise<void> {
-  const token = await currentDeviceToken(true, surface);
-  await registerToken(user, token, surface);
-  await AsyncStorage.setItem(preferenceKey(user.uid, surface), 'true');
-  if (Platform.OS === 'web' && typeof window !== 'undefined') window.dispatchEvent(new Event('drivx:push-preference-changed'));
+  try {
+    const token = await currentDeviceToken(true, surface);
+    await registerToken(user, token, surface);
+    await AsyncStorage.setItem(preferenceKey(user.uid, surface), 'true');
+    trackAppHealthEvent('push_registration', 'success');
+    if (Platform.OS === 'web' && typeof window !== 'undefined') window.dispatchEvent(new Event('drivx:push-preference-changed'));
+  } catch (error) {
+    trackAppHealthEvent('push_registration', 'failure', error);
+    throw error;
+  }
 }
 
 export async function disablePushNotifications(user: User, surface: NotificationSurface): Promise<void> {
@@ -156,6 +163,7 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
         const { messaging, token } = await webMessagingAndToken(false, surface);
         if (!active) return;
         await registerToken(user, token, surface);
+        trackAppHealthEvent('push_registration', 'success');
         stopMessage = onWebMessage(messaging, (message) => {
           if (!active || Notification.permission !== 'granted') return;
           const title = message.notification?.title ?? 'DrivX update';
@@ -171,8 +179,11 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
           } catch { /* Inbox remains available. */ }
         });
       };
-      const onPreferenceChanged = () => void syncWebPush().catch(() => undefined);
-      void syncWebPush().catch(() => undefined);
+      const onSyncFailure = (error: unknown) => {
+        if (active) trackAppHealthEvent('push_registration', 'failure', error);
+      };
+      const onPreferenceChanged = () => void syncWebPush().catch(onSyncFailure);
+      void syncWebPush().catch(onSyncFailure);
       window.addEventListener('drivx:push-preference-changed', onPreferenceChanged);
       return () => {
         active = false;
@@ -183,11 +194,17 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
     const sync = async (token?: string) => {
       if (!await pushPreferenceEnabled(user.uid, surface)) return;
       const resolved = token ?? await currentDeviceToken(false, surface);
-      if (active) await registerToken(user, resolved, surface);
+      if (active) {
+        await registerToken(user, resolved, surface);
+        trackAppHealthEvent('push_registration', 'success');
+      }
     };
-    void sync().catch(() => undefined);
+    const onSyncFailure = (error: unknown) => {
+      if (active) trackAppHealthEvent('push_registration', 'failure', error);
+    };
+    void sync().catch(onSyncFailure);
     const messaging = getMessaging();
-    const stopToken = onTokenRefresh(messaging, (token) => void sync(token).catch(() => undefined));
+    const stopToken = onTokenRefresh(messaging, (token) => void sync(token).catch(onSyncFailure));
     const stopMessage = onMessage(messaging, (message) => {
       const title = message.notification?.title ?? 'DrivX update';
       const body = message.notification?.body ?? 'There is an update to your booking.';

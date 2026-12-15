@@ -10,18 +10,13 @@ import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { callFunction, FunctionCallError } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
+import { safeHeadingDegrees, safeSpeedMps } from '../../lib/locationTelemetry';
 
 export const DRIVER_LOCATION_TASK = 'drivx-driver-live-location';
 const LOCATION_TASK_REVISION = 2;
 const preferenceKey = (uid: string) => `drivx.driver.location.${uid}`;
 
 type LocationState = { uid: string; bookingId: string };
-
-function validHeadingDegrees(value: number | null): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 360
-    ? value
-    : null;
-}
 
 if (!TaskManager.isTaskDefined(DRIVER_LOCATION_TASK)) {
   TaskManager.defineTask(DRIVER_LOCATION_TASK, async ({ data, error }) => {
@@ -46,8 +41,8 @@ if (!TaskManager.isTaskDefined(DRIVER_LOCATION_TASK)) {
         lat: fix.coords.latitude,
         lng: fix.coords.longitude,
         accuracyMeters: fix.coords.accuracy ?? 5_000,
-        headingDegrees: validHeadingDegrees(fix.coords.heading),
-        speedMps: fix.coords.speed,
+        headingDegrees: safeHeadingDegrees(fix.coords.heading),
+        speedMps: safeSpeedMps(fix.coords.speed),
         fixTimeMs: Math.trunc(fix.timestamp),
       });
     } catch (reason) {

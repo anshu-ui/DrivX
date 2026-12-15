@@ -44,10 +44,10 @@ module.exports = ({ config }) => {
       'expo-system-ui',
       ['expo-image-picker', {
         cameraPermission: variant.surface === 'driver'
-          ? 'DrivX uses your camera to let you take photos of your profile and upload vehicle or verification documents directly from the app.'
+          ? 'DrivX uses the camera when a Driver taps “Take a photo” to capture a profile photo or a required verification document, such as the front or back of a driving licence, Aadhaar card or PAN card. The selected image is uploaded to the Driver’s DrivX account for review by DrivX operations.'
           : false,
         photosPermission: variant.surface === 'driver'
-          ? 'DrivX accesses your photo library so you can select and upload your profile picture, vehicle photos, and required verification documents.'
+          ? 'DrivX opens the photo library when a Driver taps “From gallery” to select a profile photo or a required verification document, such as a driving licence, Aadhaar card or PAN card. The selected image is uploaded to the Driver’s DrivX account for review by DrivX operations.'
           : false,
         microphonePermission: false,
       }],

@@ -4,7 +4,7 @@
  * The owner's instruction of 2026-10-27 was to build these *"sach ke hisaab se
  * dekh ke"* — so every clause below describes something the software actually
  * does today, and nothing describes a feature that does not exist. Where the
- * product has a known gap (account deletion is not built, cash payment is not
+ * product has a known gap (for example, customer cash collection is not
  * recorded against a trip), the text says so instead of inventing a process.
  *
  * This is a draft for the office to approve, not a legal opinion: it is written
@@ -12,14 +12,22 @@
  * really uses.
  */
 
+import { DRIVX_COMPANY_NAME, DRIVX_GSTIN } from '@drivx/domain';
+
 export type LegalSection = { heading: string; lines: string[] };
 export type LegalDocument = { title: string; updatedNote: string; sections: LegalSection[] };
 export type LegalRole = 'customer' | 'driver';
+
+const COMPANY_IDENTITY: LegalSection = {
+  heading: 'Company and GST details',
+  lines: [`DrivX is operated by ${DRIVX_COMPANY_NAME}. GSTIN: ${DRIVX_GSTIN}.`],
+};
 
 const CUSTOMER_TERMS: LegalDocument = {
   title: 'Terms and Conditions — for customers',
   updatedNote: 'Describes how DrivX works today. The office reviews this wording before launch.',
   sections: [
+    COMPANY_IDENTITY,
     {
       heading: 'What you are booking',
       lines: [
@@ -86,6 +94,7 @@ const CUSTOMER_PRIVACY: LegalDocument = {
   title: 'Privacy Policy — for customers',
   updatedNote: 'Names the data this app really holds. The office reviews this wording before launch.',
   sections: [
+    COMPANY_IDENTITY,
     {
       heading: 'What we collect about you',
       lines: [
@@ -117,7 +126,7 @@ const CUSTOMER_PRIVACY: LegalDocument = {
       heading: 'How long we keep it',
       lines: [
         'Sign-in codes expire in minutes. Trip codes stay until they are used. Bookings, trip events, bills and support tickets are kept as business records, because a fare and a dispute both need the original.',
-        'Not yet automated, and said plainly: deleting an account is not a button in this app. Ask us through a support ticket and we handle it.',
+        'You can request permanent deletion in Account → Delete account. After you confirm by typing DELETE, sign-in is disabled and a background job removes your profile, saved places, photos and account-linked support data. Complete or cancel open bookings first. De-identified payment, tax and audit totals may be retained where required for business records.',
       ],
     },
     {
@@ -139,6 +148,7 @@ const DRIVER_TERMS: LegalDocument = {
   title: 'Terms and Conditions — for drivers',
   updatedNote: 'Describes how DrivX works today. The office reviews this wording before launch.',
   sections: [
+    COMPANY_IDENTITY,
     {
       heading: 'Joining',
       lines: [
@@ -191,6 +201,7 @@ const DRIVER_PRIVACY: LegalDocument = {
   title: 'Privacy Policy — for drivers',
   updatedNote: 'Names the data this app really holds. The office reviews this wording before launch.',
   sections: [
+    COMPANY_IDENTITY,
     {
       heading: 'What we hold about you',
       lines: [
@@ -229,8 +240,8 @@ const DRIVER_PRIVACY: LegalDocument = {
     {
       heading: 'How long, and how to get out',
       lines: [
-        'Documents and your profile are kept while your account is active. Account deletion is not automated in this app yet; raise a ticket and the office handles it.',
-        'A rejected or withdrawn application is kept as the record of that decision, because the queue and the audit trail depend on it.',
+        'You can request permanent deletion in Account → Delete account. After you confirm by typing DELETE, sign-in is disabled and a background job removes your profile, photos, verification documents and account-linked support data. Complete or cancel open bookings first. De-identified payment, tax and audit totals may be retained where required for business records.',
+        'Documents and your profile are kept while your account is active. A rejected or withdrawn application may remain in the operations audit record only as allowed by the retention policy.',
       ],
     },
   ],

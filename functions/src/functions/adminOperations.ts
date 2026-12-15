@@ -1,12 +1,179 @@
 import { onCall } from 'firebase-functions/v2/https';
 import { z } from 'zod';
 import { DRIVER_ON_DUTY_STATUSES, isActiveTrip, isCancellable, RTDB_PATHS, type BookingStatus } from '@drivx/domain';
-import { authAdmin, bucket, db, rtdb, serverTimestamp, writeAuditLog } from '../lib/admin';
+import { authAdmin, bucket, db, epochMs, rtdb, serverTimestamp, writeAuditLog } from '../lib/admin';
 import { CALLABLE_OPTIONS } from '../lib/config';
 import { failedPrecondition, notFound, parseInput } from '../lib/errors';
-import { requireAdmin } from '../lib/guards';
+import { requireAdmin, requireStaffCaller, type Caller } from '../lib/guards';
 
 const reason = z.string().trim().min(8).max(400);
+
+type Data = Record<string, unknown>;
+const plainText = (value: unknown, fallback = ''): string => typeof value === 'string' && value.trim() ? value.trim() : fallback;
+const rowObject = (value: unknown): Data => value && typeof value === 'object' && !Array.isArray(value) ? value as Data : {};
+const placeText = (value: unknown): string => plainText(rowObject(value).label, 'Location unavailable');
+
+/**
+ * Read-only, staff-only aggregate for the Admin operations monitor. It returns
+ * only the fields needed to triage dispatch, pickup waits, delivery, and
+ * support; phone numbers, email addresses, trip coordinates, and message text
+ * stay out of this dashboard response.
+ */
+export async function getOperationsMonitorForCaller(caller: Caller): Promise<Data> {
+  requireStaffCaller(caller);
+  const now = Date.now();
+  const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
+  const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
+  const store = db();
+
+  const [unassignedSnapshot, waitingSnapshot, assignmentsSnapshot, invoicesSnapshot, whatsappSnapshot, ...ticketSnapshots] = await Promise.all([
+    store.collection('bookings').where('status', 'in', ['requested', 'searching_driver']).limit(100).get(),
+    store.collection('bookings').where('status', '==', 'driver_arrived').limit(100).get(),
+    // This matches the deployed collection-group index (status + offeredAtMs).
+    // Assignment response timestamps use both Firestore Timestamp and numeric
+    // values, so filtering on updatedAtMs would require a separate group index.
+    store.collectionGroup('assignments')
+      .where('status', 'in', ['offered', 'accepted', 'declined', 'expired', 'revoked'])
+      .where('offeredAtMs', '>=', sevenDaysAgo)
+      .orderBy('offeredAtMs', 'desc')
+      .limit(120)
+      .get(),
+    // Invoice records save completedAtMs as an epoch number, matching the
+    // booking and invoice snapshot contracts. Compare numbers to numbers so
+    // recent invoices appear in this monitor.
+    store.collection('tripInvoices').where('completedAtMs', '>=', thirtyDaysAgo).orderBy('completedAtMs', 'desc').limit(100).get(),
+    store.collection('whatsappTripUpdateEvents').orderBy('updatedAtMs', 'desc').limit(120).get(),
+    ...['open', 'in_progress', 'awaiting_customer'].map((status) => store.collection('supportTickets').where('status', '==', status).limit(100).get()),
+  ]);
+
+  const assignmentDocs = assignmentsSnapshot.docs
+    .filter((doc) => (epochMs(doc.get('updatedAtMs')) ?? epochMs(doc.get('offeredAtMs')) ?? 0) >= sevenDaysAgo)
+    .sort((a, b) => (epochMs(b.get('updatedAtMs')) ?? epochMs(b.get('offeredAtMs')) ?? 0) - (epochMs(a.get('updatedAtMs')) ?? epochMs(a.get('offeredAtMs')) ?? 0))
+    .slice(0, 80);
+  const recentWhatsappDocs = whatsappSnapshot.docs.filter((doc) => (epochMs(doc.get('updatedAtMs')) ?? 0) >= sevenDaysAgo);
+  const bookingIds = [...new Set(assignmentDocs.map((doc) => plainText(doc.get('bookingId'))).filter(Boolean))];
+  const driverUids = [...new Set(assignmentDocs.map((doc) => plainText(doc.get('driverUid'))).filter(Boolean))];
+  const [assignmentBookings, assignmentDrivers] = await Promise.all([
+    bookingIds.length ? store.getAll(...bookingIds.map((id) => store.doc(`bookings/${id}`))) : Promise.resolve([]),
+    driverUids.length ? store.getAll(...driverUids.map((uid) => store.doc(`driverProfiles/${uid}`))) : Promise.resolve([]),
+  ]);
+  const bookingById = new Map(assignmentBookings.filter((doc) => doc.exists).map((doc) => [doc.id, doc.data() ?? {}]));
+  const driverByUid = new Map(assignmentDrivers.filter((doc) => doc.exists).map((doc) => [doc.id, doc.data() ?? {}]));
+
+  const bookings = unassignedSnapshot.docs
+    .filter((doc) => !plainText(doc.get('assignedDriverUid')))
+    .map((doc) => {
+      const data = doc.data();
+      const updatedAtMs = epochMs(data.updatedAtMs);
+      return {
+        id: doc.id,
+        reference: plainText(data.reference, doc.id),
+        status: plainText(data.status, 'unknown'),
+        pickup: placeText(data.pickup),
+        destination: placeText(data.destination),
+        updatedAtMs,
+        ageMinutes: updatedAtMs === null ? null : Math.max(0, Math.floor((now - updatedAtMs) / 60_000)),
+        serviceType: plainText(data.serviceTypeId, 'booking'),
+      };
+    }).sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+
+  const waits = waitingSnapshot.docs.map((doc) => {
+    const data = doc.data();
+    const pricing = rowObject(data.pricingRuleSnapshot);
+    const startMs = epochMs(data.waitingStartedAtMs) ?? epochMs(data.arrivalConfirmedAtMs);
+    return {
+      id: doc.id,
+      reference: plainText(data.reference, doc.id),
+      pickup: placeText(data.pickup),
+      driverName: plainText(rowObject(data.driver).fullName, 'Assigned driver'),
+      arrivalConfirmedAtMs: epochMs(data.arrivalConfirmedAtMs),
+      waitingStartedAtMs: startMs,
+      pickupWaitingMinutes: typeof data.pickupWaitingMinutes === 'number' ? data.pickupWaitingMinutes : null,
+      freeMinutes: Number.isFinite(Number(pricing.includedWaitMinutes)) ? Number(pricing.includedWaitMinutes) : 10,
+      ratePaise: Number.isFinite(Number(pricing.waitChargePerMinutePaise)) ? Number(pricing.waitChargePerMinutePaise) : 200,
+    };
+  }).sort((a, b) => (b.waitingStartedAtMs ?? 0) - (a.waitingStartedAtMs ?? 0));
+
+  const assignmentEvents = assignmentDocs.map((doc) => {
+    const data = doc.data();
+    const bookingId = plainText(data.bookingId);
+    const driverUid = plainText(data.driverUid);
+    const booking = bookingById.get(bookingId) ?? {};
+    const driver = driverByUid.get(driverUid) ?? {};
+    const updatedAtMs = epochMs(data.updatedAtMs);
+    const expiresAtMs = epochMs(data.expiresAtMs);
+    const status = plainText(data.status, 'unknown');
+    return {
+      id: doc.id,
+      bookingId,
+      reference: plainText(booking.reference, bookingId || 'Booking'),
+      driverName: plainText(driver.fullName, 'Driver'),
+      status: status === 'offered' && expiresAtMs !== null && expiresAtMs <= now ? 'expired' : status,
+      strategy: plainText(data.strategy, 'dispatch'),
+      offeredAtMs: epochMs(data.offeredAtMs),
+      respondedAtMs: epochMs(data.respondedAtMs),
+      updatedAtMs,
+      expiresAtMs,
+      declineReason: /^[a-z0-9_-]{1,48}$/i.test(plainText(data.declineReason)) ? plainText(data.declineReason) : '',
+    };
+  }).sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+
+  const invoices = invoicesSnapshot.docs.map((doc) => {
+    const data = doc.data();
+    const customer = rowObject(data.customer);
+    const driver = rowObject(data.driver);
+    return {
+      bookingId: doc.id,
+      reference: plainText(data.reference, doc.id),
+      completedAtMs: epochMs(data.completedAtMs),
+      pdfStatus: plainText(data.pdfStatus, 'pending'),
+      customer: {
+        pdfStatus: plainText(customer.pdfStatus, typeof customer.storagePath === 'string' ? 'ready' : 'pending'),
+        emailStatus: plainText(customer.emailStatus, plainText(data.customerEmailStatus, 'pending')),
+        whatsappStatus: plainText(customer.whatsappStatus, 'pending'),
+      },
+      driver: {
+        pdfStatus: plainText(driver.pdfStatus, typeof driver.storagePath === 'string' ? 'ready' : 'pending'),
+        emailStatus: plainText(driver.emailStatus, plainText(data.driverEmailStatus, 'pending')),
+        whatsappStatus: plainText(driver.whatsappStatus, 'pending'),
+      },
+    };
+  });
+
+  const supportTickets = ticketSnapshots.flatMap((snapshot) => snapshot.docs).map((doc) => {
+    const data = doc.data();
+    return {
+      id: doc.id,
+      subject: plainText(data.subject, 'Support request').slice(0, 100),
+      status: plainText(data.status, 'open'),
+      priority: plainText(data.priority, 'normal'),
+      channel: plainText(data.channel, 'app'),
+      forRole: plainText(data.forRole, 'customer'),
+      bookingReference: plainText(data.bookingReference),
+      updatedAtMs: epochMs(data.updatedAtMs),
+    };
+  }).sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+
+  const whatsappEvents = recentWhatsappDocs.flatMap((doc) => {
+    const data = doc.data();
+    const updatedAtMs = epochMs(data.updatedAtMs);
+    if (updatedAtMs === null || updatedAtMs < sevenDaysAgo) return [];
+    const bookingId = plainText(data.bookingId);
+    const rawError = plainText(data.error);
+    return [{
+      id: doc.id,
+      bookingId,
+      reference: plainText(bookingById.get(bookingId)?.reference, bookingId || 'Booking'),
+      side: plainText(data.side, 'customer'),
+      state: plainText(data.stateKey, 'trip update').replaceAll('_', ' '),
+      status: plainText(data.status, 'unknown'),
+      updatedAtMs,
+      errorCode: /^[a-z0-9_]{1,80}$/i.test(rawError) ? rawError : '',
+    }];
+  });
+
+  return { sampledAtMs: now, unassignedBookings: bookings, pickupWaits: waits, assignmentEvents, invoices, supportTickets, whatsappEvents };
+}
 
 /**
  * Restart a driver's application while retaining the Auth UID and all ledger

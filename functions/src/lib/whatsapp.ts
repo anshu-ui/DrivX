@@ -2,6 +2,20 @@ import { WHATSAPP_ACCESS_TOKEN } from './config';
 
 type Json = Record<string, unknown>;
 
+/** Keep provider diagnostics useful without persisting recipient or message data. */
+function providerErrorSuffix(result: Json): string {
+  const raw = result.error;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return '';
+  const error = raw as Json;
+  const code = Number(error.code);
+  const subcode = Number(error.error_subcode);
+  const details = [
+    Number.isInteger(code) && code > 0 ? `meta_${code}` : '',
+    Number.isInteger(subcode) && subcode > 0 ? `sub_${subcode}` : '',
+  ].filter(Boolean);
+  return details.length ? `_${details.join('_')}` : '';
+}
+
 /** Sends one in-window text reply through the registered Cloud API number. */
 export async function sendWhatsAppText(input: {
   phoneNumberId: string;
@@ -28,8 +42,7 @@ export async function sendWhatsAppText(input: {
   });
   const result = await response.json().catch(() => ({})) as Json;
   if (!response.ok) {
-    // Do not include provider response bodies: they can contain recipient data.
-    throw new Error(`whatsapp_send_http_${response.status}`);
+    throw new Error(`whatsapp_send_http_${response.status}${providerErrorSuffix(result)}`);
   }
   const messages = Array.isArray(result.messages) ? result.messages : [];
   const first = messages[0];
@@ -73,7 +86,7 @@ export async function sendWhatsAppTemplateText(input: {
     signal: AbortSignal.timeout(15_000),
   });
   const result = await response.json().catch(() => ({})) as Json;
-  if (!response.ok) throw new Error(`whatsapp_template_http_${response.status}`);
+  if (!response.ok) throw new Error(`whatsapp_template_http_${response.status}${providerErrorSuffix(result)}`);
   const messages = Array.isArray(result.messages) ? result.messages : [];
   const first = messages[0];
   return typeof first === 'object' && first !== null && typeof (first as Json).id === 'string'
@@ -110,7 +123,7 @@ export async function sendWhatsAppPdf(input: {
     signal: AbortSignal.timeout(20_000),
   });
   const mediaResult = await upload.json().catch(() => ({})) as Json;
-  if (!upload.ok || typeof mediaResult.id !== 'string') throw new Error(`whatsapp_media_http_${upload.status}`);
+  if (!upload.ok || typeof mediaResult.id !== 'string') throw new Error(`whatsapp_media_http_${upload.status}${providerErrorSuffix(mediaResult)}`);
 
   const templateName = input.templateName?.trim();
   const payload: Json = templateName ? {
@@ -140,7 +153,7 @@ export async function sendWhatsAppPdf(input: {
     signal: AbortSignal.timeout(15_000),
   });
   const result = await response.json().catch(() => ({})) as Json;
-  if (!response.ok) throw new Error(`whatsapp_document_send_http_${response.status}`);
+  if (!response.ok) throw new Error(`whatsapp_document_send_http_${response.status}${providerErrorSuffix(result)}`);
   const messages = Array.isArray(result.messages) ? result.messages : [];
   const first = messages[0];
   return typeof first === 'object' && first !== null && typeof (first as Json).id === 'string'

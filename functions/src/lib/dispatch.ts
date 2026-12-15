@@ -8,16 +8,21 @@ import {
   driverSupportsServiceType,
   hasAcceptedDutyTerms,
   OFFER_NEVER_EXPIRES_AT_MS,
+  RTDB_PATHS,
+  RTDB_RETENTION,
   SUBCOLLECTIONS,
   tripEventPath,
   type BookingStatus,
   type DispatchProfileFacts,
   type DispatchRefusal,
+  type GeoPointLite,
+  type Place,
   type ServiceTypeId,
 } from '@drivx/domain';
 import { db, epochMs, rtdb, serverTimestamp } from './admin';
 import { totalOutstandingPaise } from './dues';
 import { deliverInbox } from './notify';
+import { measureRoute } from './routes';
 
 /**
  * Handing a booking to a driver.
@@ -54,7 +59,78 @@ export type TripOffer = {
   /** How many drivers this booking has asked, including this one. */
   attempt: number;
   distanceToPickupMeters: number | null;
+  etaToPickupMinutes: number | null;
+  pickupDistanceSource: 'google_routes' | 'haversine_fallback' | null;
 };
+
+export type DriverPickupMetrics = Pick<TripOffer,
+  'distanceToPickupMeters' | 'etaToPickupMinutes' | 'pickupDistanceSource'
+>;
+
+const noPickupMetrics: DriverPickupMetrics = {
+  distanceToPickupMeters: null,
+  etaToPickupMinutes: null,
+  pickupDistanceSource: null,
+};
+
+/**
+ * Best-effort pickup route for the driver receiving an offer. Presence is only
+ * used while fresh and online; failure to read a pin or route never blocks
+ * dispatch. Without a Routes API result the straight-line distance is labelled
+ * as such and no drive time is invented.
+ */
+export async function estimateDriverPickupMetrics(
+  driverUid: string,
+  pickup: Place | null | undefined,
+): Promise<DriverPickupMetrics> {
+  const destination = pickup?.location;
+  if (!destination || !Number.isFinite(destination.lat) || !Number.isFinite(destination.lng)) {
+    return noPickupMetrics;
+  }
+  try {
+    const snapshot = await rtdb().ref(RTDB_PATHS.presence(driverUid)).get();
+    const presence = snapshot.val() as {
+      state?: unknown;
+      location?: Partial<GeoPointLite> | null;
+      updatedAtMs?: unknown;
+    } | null;
+    const origin = presence?.location;
+    const updatedAtMs = Number(presence?.updatedAtMs);
+    const now = Date.now();
+    if (
+      presence?.state !== 'online' ||
+      !origin ||
+      !Number.isFinite(origin.lat) ||
+      !Number.isFinite(origin.lng) ||
+      !Number.isFinite(updatedAtMs) ||
+      now - updatedAtMs < -5_000 ||
+      now - updatedAtMs > RTDB_RETENTION.staleAfterMs
+    ) {
+      return noPickupMetrics;
+    }
+
+    const route = await measureRoute(
+      { lat: Number(origin.lat), lng: Number(origin.lng) },
+      { lat: destination.lat, lng: destination.lng },
+      null,
+    );
+    return {
+      distanceToPickupMeters: Number.isFinite(route.distanceMeters) && route.distanceMeters >= 0
+        ? Math.round(route.distanceMeters)
+        : null,
+      etaToPickupMinutes: route.durationSeconds === null
+        ? null
+        : Math.max(0, Math.round(route.durationSeconds / 60)),
+      pickupDistanceSource: route.source,
+    };
+  } catch (error) {
+    console.warn(JSON.stringify({
+      level: 'warn', module: 'dispatch', fn: 'estimateDriverPickupMetrics',
+      outcome: 'unavailable', driverUid, reason: error instanceof Error ? error.message : String(error),
+    }));
+    return noPickupMetrics;
+  }
+}
 
 export type OfferOutcome = {
   bookingId: string;
@@ -236,6 +312,12 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
         distanceToPickupMeters: typeof preferredAssignmentData.distanceToPickupMeters === 'number'
           ? preferredAssignmentData.distanceToPickupMeters
           : null,
+        etaToPickupMinutes: typeof preferredAssignmentData.etaToPickupMinutes === 'number'
+          ? preferredAssignmentData.etaToPickupMinutes
+          : null,
+        pickupDistanceSource: preferredAssignmentData.pickupDistanceSource === 'google_routes' || preferredAssignmentData.pickupDistanceSource === 'haversine_fallback'
+          ? preferredAssignmentData.pickupDistanceSource
+          : null,
       };
       return { bookingId, offered: existingPreferredOffer, offeredCount: 1, skipped: [] };
     }
@@ -256,6 +338,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
   const skipped: Array<{ uid: string; refusal: DispatchRefusal }> = [];
   const created: TripOffer[] = [];
   let bookingStatus = status;
+  const eligibleProfiles: DispatchProfileFacts[] = [];
 
   for (const profile of candidatePool) {
     if (offeredAlready.has(profile.uid)) {
@@ -272,6 +355,20 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
       skipped.push({ uid: profile.uid, refusal: work.outstandingPaise > 0 ? 'outstanding_dues' : 'busy' });
       continue;
     }
+    eligibleProfiles.push(profile);
+  }
+
+  // Measure offers in parallel so a busy zone does not wait on one route call
+  // per driver. The route data is informational only; dispatch still succeeds
+  // if a driver's location is stale or the routing provider is unavailable.
+  const pickup = booking.pickup as Place | null | undefined;
+  const pickupMetrics = await Promise.all(eligibleProfiles.map((profile) =>
+    estimateDriverPickupMetrics(profile.uid, pickup),
+  ));
+  const metricsByDriver = new Map(eligibleProfiles.map((profile, index) => [profile.uid, pickupMetrics[index]!]));
+
+  for (const profile of eligibleProfiles) {
+    const metrics = metricsByDriver.get(profile.uid) ?? noPickupMetrics;
     const now = Date.now();
     const offer: TripOffer = {
       bookingId,
@@ -283,7 +380,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
         ? now + PREFERRED_DRIVER_OFFER_WINDOW_MS
         : OFFER_NEVER_EXPIRES_AT_MS,
       attempt: offeredAlready.size + created.length + 1,
-      distanceToPickupMeters: null,
+      ...metrics,
     };
 
     let createdOffer = false;
@@ -330,8 +427,9 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
           expiresAtMs: offer.expiresAtMs,
           respondedAtMs: null,
           declineReason: null,
-          distanceToPickupMeters: null,
-          etaToPickupMinutes: null,
+          distanceToPickupMeters: offer.distanceToPickupMeters,
+          etaToPickupMinutes: offer.etaToPickupMinutes,
+          pickupDistanceSource: offer.pickupDistanceSource,
           strategy: profile.uid === preferredUid ? 'preferred_driver_first' : 'broadcast_dispatch',
           assignedByUid: null,
           createdAtMs: existing.exists ? existing.data()?.createdAtMs ?? serverTimestamp() : serverTimestamp(),

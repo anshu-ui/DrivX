@@ -1,4 +1,5 @@
 export * from './claims';
+export * from './company';
 export * from './collections';
 export * from './common';
 export * from './dispatch';

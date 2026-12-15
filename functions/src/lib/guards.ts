@@ -49,9 +49,12 @@ export function requireAdminCaller(caller: Caller): Caller {
 /** Staff covers both administrators and operations personnel. */
 export function requireStaff(request: CallableRequest<unknown>): Caller {
   const caller = requireAuth(request);
-  if (!caller.claims.admin && !caller.claims.ops) {
-    throw permissionDenied('Administrator or operations role required.');
-  }
+  return requireStaffCaller(caller);
+}
+
+/** Staff covers both administrators and operations personnel. */
+export function requireStaffCaller(caller: Caller): Caller {
+  if (!caller.claims.admin && !caller.claims.ops) throw permissionDenied('Administrator or operations role required.');
   return caller;
 }
 

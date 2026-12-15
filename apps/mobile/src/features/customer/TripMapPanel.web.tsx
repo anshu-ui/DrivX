@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { Card, Text, useTheme } from '@drivx/ui';
 import type { Place } from '@drivx/domain';
 import type { LiveDriverFix } from './liveLocation';
+import { trackAppHealthEvent } from '../../lib/analytics';
 
 type Point = { lat: number; lng: number };
 type LatLng = [number, number];
@@ -129,6 +130,7 @@ export function TripMapPanel({
   const [mapError, setMapError] = useState(false);
   const [mapVersion, setMapVersion] = useState(0);
   const mapRef = useRef<LeafletMap | null>(null);
+  const mapOutcomeReportedRef = useRef(false);
   const markersRef = useRef<Record<string, LeafletMarker>>({});
   const routeRef = useRef<LeafletPolyline | null>(null);
   const framedFirstDriverFixRef = useRef(false);
@@ -154,10 +156,22 @@ export function TripMapPanel({
       }).addTo(map);
       map.setView([28.4595, 77.0266], 13);
       mapRef.current = map;
+      if (!mapOutcomeReportedRef.current) {
+        mapOutcomeReportedRef.current = true;
+        trackAppHealthEvent('map_load', 'success');
+      }
       setMapError(false);
       setMapVersion((value) => value + 1);
       requestAnimationFrame(() => map.invalidateSize());
-    }).catch(() => { if (!cancelled) setMapError(true); });
+    }).catch(() => {
+      if (!cancelled) {
+        if (!mapOutcomeReportedRef.current) {
+          mapOutcomeReportedRef.current = true;
+          trackAppHealthEvent('map_load', 'failure', 'map_library_unavailable');
+        }
+        setMapError(true);
+      }
+    });
     return () => {
       cancelled = true;
       mapRef.current?.remove();

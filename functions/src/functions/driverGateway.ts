@@ -2,7 +2,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { authAdmin } from '../lib/admin';
 import { CALLABLE_OPTIONS, GEMINI_API_KEY } from '../lib/config';
-import { callerFromVerifiedToken, requireAdminCaller, requireCustomerCaller, requireDriverCaller, requireDriverForNewWorkCaller, requireVerifiedDriverCaller } from '../lib/guards';
+import { callerFromVerifiedToken, requireAdminCaller, requireCustomerCaller, requireDriverCaller, requireDriverForNewWorkCaller, requireStaffCaller, requireVerifiedDriverCaller } from '../lib/guards';
 import { acceptDutyTermsForCaller } from './duty';
 import { publishCustomerLocationForCaller, publishDriverLocationForCaller, respondToAssignmentForCaller, setAvailabilityForCaller, startTripApproachForCaller } from './dispatch';
 import { cancelBookingForCaller, previewCouponForCaller, registerDeviceTokenForCaller, unregisterDeviceTokenForCaller } from './bookings';
@@ -17,6 +17,7 @@ import { replySupportTicketForCaller } from './supportTickets';
 import { getAdminDriverEarningsReportForCaller, getDriverEarningsSummaryForCaller } from './driverEarnings';
 import { getTripInvoiceArchiveForCaller, getTripInvoiceDownloadUrlForCaller } from '../lib/tripInvoices';
 import { requestAccountDeletionForCaller } from './accountDeletion';
+import { getOperationsMonitorForCaller } from './adminOperations';
 
 const handlers = {
   acceptDutyTerms: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
@@ -71,6 +72,8 @@ const handlers = {
     getDriverEarningsSummaryForCaller(requireDriverCaller(callerFromVerifiedToken(uid, claims))),
   getAdminDriverEarningsReport: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     getAdminDriverEarningsReportForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
+  getOperationsMonitor: async (uid: string, claims: Record<string, unknown>) =>
+    getOperationsMonitorForCaller(requireStaffCaller(callerFromVerifiedToken(uid, claims))),
   getTripInvoiceDownloadUrl: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     getTripInvoiceDownloadUrlForCaller(callerFromVerifiedToken(uid, claims), data),
   getTripInvoiceArchive: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
@@ -87,6 +90,7 @@ const customerActions = new Set([
 ]);
 const driverActions = new Set(['claimDriverReferralCode', 'requestDriverRewardPayout', 'getDriverEarningsSummary']);
 const adminActions = new Set(['manageRewardsAdmin', 'manageAdminAnnouncements', 'getAdminDriverEarningsReport']);
+const staffActions = new Set(['getOperationsMonitor']);
 // Device-token operations need a valid Firebase identity but are available to
 // both customer and driver accounts. Helpers scope writes to that token's uid.
 const selfServiceActions = new Set(['registerDeviceToken', 'unregisterDeviceToken', 'createTripTrackingShare', 'getTripInvoiceDownloadUrl', 'getTripInvoiceArchive', 'askAppSupport', 'replySupportTicket', 'requestAccountDeletion']);
@@ -194,6 +198,7 @@ export const driverGateway = onRequest(
       if (customerActions.has(functionName)) requireCustomerCaller(caller);
       else if (driverActions.has(functionName)) requireDriverCaller(caller);
       else if (adminActions.has(functionName)) requireAdminCaller(caller);
+      else if (staffActions.has(functionName)) requireStaffCaller(caller);
       else if (functionName !== 'getRewards' && !selfServiceActions.has(functionName)) requireDriverCaller(caller);
       if (functionName === 'publishDriverLocation' || functionName === 'respondToAssignment') requireVerifiedDriverCaller(caller);
 

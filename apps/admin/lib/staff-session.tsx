@@ -140,9 +140,12 @@ export function ConsoleHeader({
   links: ConsoleLink[];
 }) {
   const pathname = usePathname();
-  const withSupport = links.some((link) => link.href === '/support')
+  const withOperations = links.some((link) => link.href === '/operations')
     ? links
-    : [...links, { href: '/support', label: 'Support inbox' }];
+    : [...links, { href: '/operations', label: 'Operations monitor' }];
+  const withSupport = withOperations.some((link) => link.href === '/support')
+    ? withOperations
+    : [...withOperations, { href: '/support', label: 'Support inbox' }];
   const navLinks = reviewer?.admin && !withSupport.some((link) => link.href === '/announcements')
     ? [...withSupport.filter((link) => link.href !== '/'), { href: '/announcements', label: 'Push notifications' }]
     : withSupport.filter((link) => link.href !== '/');
@@ -158,12 +161,12 @@ export function ConsoleHeader({
           <Link href="/" aria-current={pathname === '/' ? 'page' : undefined} className={`console-nav-link ${pathname === '/' ? 'is-active' : ''}`}><span className="console-nav-icon">◫</span><span>Overview</span></Link>
           {navLinks.map((link) => {
             const active = pathname === link.href;
-            const icon = link.href === '/bookings' ? '↗' : link.href === '/verification' ? '✓' : link.href === '/announcements' ? '◉' : link.href === '/support' ? '✉' : '₹';
+            const icon = link.href === '/bookings' ? '↗' : link.href === '/verification' ? '✓' : link.href === '/announcements' ? '◉' : link.href === '/support' ? '✉' : link.href === '/operations' ? '▦' : '₹';
             return <Link key={link.href} href={link.href} aria-current={active ? 'page' : undefined} className={`console-nav-link ${active ? 'is-active' : ''}`}><span className="console-nav-icon">{icon}</span><span>{link.label}</span>{active ? <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" /> : null}</Link>;
           })}
         </nav>
         <div className="console-sidebar-bottom"><div className="flex items-center gap-2 rounded-xl bg-success-soft px-3 py-2.5"><span className="h-2 w-2 rounded-full bg-accent" /><span className="text-xs font-bold text-ink">Live systems</span><span className="ml-auto text-[10px] font-semibold text-ink-muted">SYNCED</span></div>
-          {reviewer ? <div className="mt-4 flex items-center gap-3 border-t border-line pt-4"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-brand text-xs font-bold uppercase text-ink-on-brand">{reviewer.label.slice(0, 1)}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-ink">{reviewer.label}</p><p className="text-[10px] font-medium uppercase tracking-wider text-ink-faint">Administrator</p></div></div> : null}
+          {reviewer ? <div className="mt-4 flex items-center gap-3 border-t border-line pt-4"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-brand text-xs font-bold uppercase text-ink-on-brand">{reviewer.label.slice(0, 1)}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-ink">{reviewer.label}</p><p className="text-[10px] font-medium uppercase tracking-wider text-ink-faint">{reviewer.admin ? 'Administrator' : 'Operations staff'}</p></div></div> : null}
         </div>
       </aside>
       <header className="console-topbar">

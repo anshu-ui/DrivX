@@ -29,6 +29,8 @@ export const WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME = defineString('WHATSAPP_DRIV
 export const WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME = defineString('WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME', { default: 'drivx_trip_update' });
 /** Optional Meta-approved marketing template with two body variables: title and message. */
 export const WHATSAPP_MARKETING_TEMPLATE_NAME = defineString('WHATSAPP_MARKETING_TEMPLATE_NAME', { default: 'NOT_CONFIGURED' });
+/** Must match the exact language/locale configured on the approved Meta template. */
+export const WHATSAPP_MARKETING_TEMPLATE_LANGUAGE = defineString('WHATSAPP_MARKETING_TEMPLATE_LANGUAGE', { default: 'en' });
 
 export const REGION = raw.DRIVX_FUNCTION_REGION ?? 'asia-south1';
 export const PUBLIC_ORIGIN = raw.DRIVX_PUBLIC_ORIGIN ?? 'https://drivx.in';

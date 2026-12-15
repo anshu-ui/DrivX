@@ -5,6 +5,7 @@ import { onValue, ref } from 'firebase/database';
 import { RTDB_PATHS, RTDB_RETENTION } from '@drivx/domain';
 import { callFunction } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
+import { safeHeadingDegrees, safeSpeedMps } from '../../lib/locationTelemetry';
 import { useSession } from '../auth/AuthProvider';
 
 export type LiveDriverFix = {
@@ -93,10 +94,8 @@ export function usePublishCustomerLocation(bookingId: string | undefined, enable
         lat: coords.latitude,
         lng: coords.longitude,
         accuracyMeters: accuracy,
-        headingDegrees: typeof coords.heading === 'number' && Number.isFinite(coords.heading) && coords.heading > 0 && coords.heading <= 360
-          ? coords.heading
-          : null,
-        speedMps: coords.speed ?? null,
+        headingDegrees: safeHeadingDegrees(coords.heading),
+        speedMps: safeSpeedMps(coords.speed),
         fixTimeMs: Math.trunc(timestamp),
       }).catch(() => undefined).finally(() => {
         lastSentAt = Date.now();
