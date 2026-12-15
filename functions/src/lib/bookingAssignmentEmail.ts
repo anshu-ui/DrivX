@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { bucket, db, serverTimestamp } from './admin';
 import { RESEND_API_KEY, RESEND_FROM_EMAIL, PUBLIC_ORIGIN } from './config';
@@ -79,6 +81,8 @@ function jpegDimensions(bytes: Buffer): { width: number; height: number; compone
 }
 
 export type PdfPhoto = { width: number; height: number; rgb: Buffer; alpha: Buffer | null };
+
+const PDF_BRAND_LOGO = readFileSync(resolve(__dirname, '../../src/lib/assets/drivx-horizontal-lockup.png'));
 
 /** Decode the public profile avatar formats accepted by driver onboarding. */
 export function decodePdfPhoto(bytes: Buffer): PdfPhoto | null {
@@ -191,21 +195,25 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
   pushObject(''); // page object is completed after the image and content object numbers are known
   pushObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
   pushObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
-  let imageObject: number | null = null;
-  if (image) {
-    const imageData = image.rgb === photo ? photo as Buffer : deflateSync(image.rgb);
-    const imageFilter = image.rgb === photo ? '/DCTDecode' : '/FlateDecode';
-    const maskObject = image.alpha ? objects.length + 2 : null;
-    imageObject = objects.length + 1;
+  const addImageObject = (source: PdfPhoto, original?: Buffer): number => {
+    const imageData = source.rgb === original ? original as Buffer : deflateSync(source.rgb);
+    const imageFilter = source.rgb === original ? '/DCTDecode' : '/FlateDecode';
+    const maskObject = source.alpha ? objects.length + 2 : null;
+    const imageObject = objects.length + 1;
     const maskReference = maskObject ? `/SMask ${maskObject} 0 R ` : '';
-    const imageHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${imageFilter} ${maskReference}/Length ${imageData.length} >>\nstream\n`, 'binary');
+    const imageHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${source.width} /Height ${source.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${imageFilter} ${maskReference}/Length ${imageData.length} >>\nstream\n`, 'binary');
     pushObject(Buffer.concat([imageHeader, imageData, Buffer.from('\nendstream', 'binary')]));
-    if (image.alpha) {
-      const alphaData = deflateSync(image.alpha);
-      const alphaHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaData.length} >>\nstream\n`, 'binary');
+    if (source.alpha) {
+      const alphaData = deflateSync(source.alpha);
+      const alphaHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${source.width} /Height ${source.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaData.length} >>\nstream\n`, 'binary');
       pushObject(Buffer.concat([alphaHeader, alphaData, Buffer.from('\nendstream', 'binary')]));
     }
-  }
+    return imageObject;
+  };
+  const logo = decodePdfPhoto(PDF_BRAND_LOGO);
+  if (!logo) throw new Error('The DrivX PDF logo could not be decoded.');
+  const logoObject = addImageObject(logo);
+  const imageObject = image ? addImageObject(image, photo) : null;
 
   const content: string[] = [];
   const pageHeight = 842;
@@ -282,9 +290,7 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
   };
 
   fillRect(0, 0, 595, 842, 'cream');
-  roundRect(40, 28, 30, 30, 9, 'blue');
-  drawText('D', 49, 50, 19, true, 'white');
-  drawText('DrivX', 79, 51, 18, true, 'navy');
+  content.push(`q 136 0 0 35 40 ${pageHeight - 28 - 35} cm /Logo Do Q`);
   const driverAudience = input.audience === 'driver';
   drawText(driverAudience ? 'DRIVER TRIP SHEET' : input.receipt ? 'CUSTOMER TRIP RECEIPT' : 'CUSTOMER TRIP CONFIRMATION', 414, 48, 7, true, 'muted');
   drawText(driverAudience ? 'Your assigned DrivX trip' : input.receipt ? 'Trip completion invoice' : 'Your trip details', 40, 101, 23, true, 'ink');
@@ -435,7 +441,7 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
     stream,
     Buffer.from('\nendstream', 'binary'),
   ]));
-  const imageResource = imageObject ? `/XObject << /Im1 ${imageObject} 0 R >>` : '';
+  const imageResource = `/XObject << /Logo ${logoObject} 0 R${imageObject ? ` /Im1 ${imageObject} 0 R` : ''} >>`;
   objects[2] = Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> ${imageResource} >> /Contents ${contentObject} 0 R >>`, 'binary');
 
   const chunks: Buffer[] = [Buffer.from('%PDF-1.4\n%DrivX\n', 'binary')];
@@ -474,7 +480,7 @@ function emailHtml(input: {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your DrivX ride is confirmed</title></head><body style="margin:0;padding:0;background:#f5f2ed;font-family:Arial,Helvetica,sans-serif;color:#15171b;-webkit-text-size-adjust:100%;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background:#f5f2ed;border-collapse:collapse;"><tr><td align="center" style="padding:26px 12px 30px;">
     <table role="presentation" width="640" cellspacing="0" cellpadding="0" style="width:100%;max-width:640px;border-collapse:separate;border-spacing:0;">
-      <tr><td style="padding:0 0 18px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td><table role="presentation" cellspacing="0" cellpadding="0"><tr><td width="34" height="34" align="center" valign="middle" style="width:34px;height:34px;background:#2563eb;border-radius:10px;color:#fff;font-size:20px;font-weight:bold;">D</td><td style="padding-left:10px;color:#1b2b5b;font-size:21px;font-weight:bold;">DrivX</td></tr></table></td><td align="right" style="font-size:10px;letter-spacing:.6px;color:#626a76;font-weight:bold;">CUSTOMER EMAIL</td></tr></table></td></tr>
+      <tr><td style="padding:0 0 18px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td><img src="${html(`${PUBLIC_ORIGIN}/assets/drivx-horizontal-lockup.png`)}" width="136" height="36" alt="DrivX" style="display:block;width:136px;height:36px;object-fit:contain;"></td><td align="right" style="font-size:10px;letter-spacing:.6px;color:#626a76;font-weight:bold;">CUSTOMER EMAIL</td></tr></table></td></tr>
       <tr><td style="padding:0 0 14px;"><h1 style="margin:0;color:#15171b;font-size:26px;line-height:1.2;letter-spacing:-.4px;">Your DrivX ride is confirmed.</h1><p style="margin:7px 0 0;color:#727986;font-size:13px;line-height:1.5;">Your driver is assigned. Keep these details handy for pickup.</p></td></tr>
       <tr><td style="padding:24px 24px 20px;background:#fff;border:1px solid #e1ded8;border-radius:20px;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;"><tr><td width="56" valign="middle"><table role="presentation" width="44" height="44" cellspacing="0" cellpadding="0" style="width:44px;height:44px;background:#edf2ff;border-radius:14px;"><tr><td align="center" valign="middle" style="color:#2563eb;font-size:21px;font-weight:bold;">&#9776;</td></tr></table></td><td valign="middle"><div style="font-size:11px;letter-spacing:.5px;color:#1b2b5b;font-weight:bold;">DRIVX RIDE DESK</div><div style="font-size:11px;color:#858b95;margin-top:3px;">Booking confirmation</div></td></tr></table>

@@ -1,4 +1,4 @@
-import { Image, View } from 'react-native';
+import { Image, Platform, View } from 'react-native';
 import { useTheme } from '@drivx/ui';
 import { appSurface } from '../lib/appSurface';
 
@@ -11,6 +11,7 @@ export function BrandMark({
   role = appSurface === 'driver' ? 'driver' : 'customer',
 }: { size?: number; role?: 'customer' | 'driver' }) {
   const theme = useTheme();
+  const website = Platform.OS === 'web';
 
   return (
     <View
@@ -18,18 +19,22 @@ export function BrandMark({
         width: size,
         height: size,
         borderRadius: theme.radius.lg,
-        backgroundColor: role === 'driver' ? '#111827' : theme.colors.surfaceBrand,
+        backgroundColor: website ? '#FFFFFF' : role === 'driver' ? '#111827' : theme.colors.surfaceBrand,
+        borderWidth: website ? 1 : 0,
+        borderColor: website ? '#E1E5EF' : 'transparent',
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
       }}
     >
       <Image
-        source={role === 'driver'
-          ? require('../../assets/driver-logo.png')
-          : require('../../assets/customer-logo.png')}
-        style={{ width: size, height: size }}
-        resizeMode="cover"
+        source={website
+          ? require('../../assets/drivx-web-mark.png')
+          : role === 'driver'
+            ? require('../../assets/driver-logo.png')
+            : require('../../assets/customer-logo.png')}
+        style={{ width: website ? size * 0.78 : size, height: website ? size * 0.78 : size }}
+        resizeMode={website ? 'contain' : 'cover'}
         accessibilityLabel={role === 'driver' ? 'DrivX Driver' : 'DrivX Customer'}
       />
     </View>

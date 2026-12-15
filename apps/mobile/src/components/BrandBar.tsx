@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Image, Platform, View } from 'react-native';
 import { Tag, Text, useTheme } from '@drivx/ui';
 import { BrandMark } from './BrandMark';
 
@@ -11,6 +11,7 @@ import { BrandMark } from './BrandMark';
  */
 export function BrandBar({ tagline, right }: { tagline: string; right?: React.ReactNode }) {
   const theme = useTheme();
+  const website = Platform.OS === 'web';
 
   return (
     <View
@@ -27,13 +28,15 @@ export function BrandBar({ tagline, right }: { tagline: string; right?: React.Re
         borderBottomColor: theme.colors.border,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
-        <BrandMark />
-        <View style={{ gap: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs }}>
-            <Text variant="title" tone="brand" style={{ fontWeight: '800', letterSpacing: -0.8 }}>
-              DrivX.
-            </Text>
+      {website ? (
+        <View style={{ gap: 3 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+            <Image
+              source={require('../../assets/drivx-horizontal-lockup.png')}
+              style={{ width: 132, height: 35 }}
+              resizeMode="contain"
+              accessibilityLabel="DrivX"
+            />
             <Tag label="CUSTOMER" tone="outline" />
           </View>
           <Text
@@ -45,7 +48,27 @@ export function BrandBar({ tagline, right }: { tagline: string; right?: React.Re
             {tagline.toUpperCase()}
           </Text>
         </View>
-      </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+          <BrandMark />
+          <View style={{ gap: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs }}>
+              <Text variant="title" tone="brand" style={{ fontWeight: '800', letterSpacing: -0.8 }}>
+                DrivX.
+              </Text>
+              <Tag label="CUSTOMER" tone="outline" />
+            </View>
+            <Text
+              variant="overline"
+              tone="muted"
+              style={{ fontSize: theme.fontSize.xs - 2, letterSpacing: 1.4 }}
+              numberOfLines={1}
+            >
+              {tagline.toUpperCase()}
+            </Text>
+          </View>
+        </View>
+      )}
 
       {right ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>

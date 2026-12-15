@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { bucket, db, epochMs, serverTimestamp } from './admin';
 import { decodePdfPhoto } from './bookingAssignmentEmail';
+import type { PdfPhoto } from './bookingAssignmentEmail';
 import {
   RESEND_API_KEY,
   RESEND_FROM_EMAIL,
+  PUBLIC_ORIGIN,
   WHATSAPP_ACCESS_TOKEN,
   WHATSAPP_CUSTOMER_INVOICE_TEMPLATE_NAME,
   WHATSAPP_DRIVER_INVOICE_TEMPLATE_NAME,
@@ -20,6 +24,8 @@ import { sendWhatsAppPdf } from './whatsapp';
 type Data = Record<string, unknown>;
 type InvoiceSide = 'customer' | 'driver';
 type InvoiceIssuer = { businessName: string; gstin: string; address: string };
+
+const PDF_BRAND_LOGO = readFileSync(resolve(__dirname, '../../src/lib/assets/drivx-horizontal-lockup.png'));
 
 const INR = (paise: unknown): string => `INR ${(Number.isFinite(Number(paise)) ? Number(paise) / 100 : 0).toFixed(2)}`;
 const text = (value: unknown, fallback = ''): string => typeof value === 'string' && value.trim() ? value.trim() : fallback;
@@ -110,6 +116,8 @@ function invoiceSections(lines: string[]): Map<string, InvoiceRow[]> {
 /** One-page trip invoice styled to match the DrivX booking confirmation PDFs. */
 function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, issuer: InvoiceIssuer, lines: string[], driverPhoto?: Buffer): Buffer {
   const pageHeight = 842;
+  const logo = decodePdfPhoto(PDF_BRAND_LOGO);
+  if (!logo) throw new Error('The DrivX PDF logo could not be decoded.');
   const colors: Record<string, string> = {
     cream: '0.965 0.953 0.929', white: '1 1 1', ink: '0.09 0.10 0.13',
     navy: '0.10 0.16 0.36', blue: '0.15 0.36 0.91', muted: '0.40 0.44 0.51',
@@ -166,9 +174,7 @@ function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, i
   const bookingId = bookingValue('Booking ID');
 
   fillRect(0, 0, 595, 842, 'cream');
-  roundRect(40, 28, 34, 34, 10, 'blue');
-  drawText('D', 50, 52, 21, true, 'white');
-  drawText('DrivX', 84, 52, 19, true, 'navy');
+  content.push(`q 136 0 0 35 40 ${pageHeight - 28 - 35} cm /Logo Do Q`);
   drawText(driverInvoice ? 'DRIVER SETTLEMENT INVOICE' : 'CUSTOMER TRIP INVOICE', driverInvoice ? 363 : 383, 48, 7, true, 'muted');
   drawText(driverInvoice ? 'Driver settlement' : 'Trip invoice', 40, 101, 23, true, 'ink');
   drawText(driverInvoice ? 'Fare and platform settlement for your completed journey.' : 'Final fare and trip record for your completed journey.', 40, 120, 8, false, 'muted');
@@ -309,27 +315,26 @@ function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, i
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>',
   ];
-  if (image) {
-    const imageData = image.rgb === driverPhoto ? driverPhoto! : deflateSync(image.rgb);
-    const imageFilter = image.rgb === driverPhoto ? '/DCTDecode' : '/FlateDecode';
-    const maskObject = image.alpha ? objects.length + 2 : null;
+  const addImageObject = (source: PdfPhoto, original?: Buffer): number => {
+    const imageData = source.rgb === original ? original as Buffer : deflateSync(source.rgb);
+    const imageFilter = source.rgb === original ? '/DCTDecode' : '/FlateDecode';
+    const maskObject = source.alpha ? objects.length + 2 : null;
     const imageObject = objects.length + 1;
     const maskReference = maskObject ? `/SMask ${maskObject} 0 R ` : '';
-    const imageHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${imageFilter} ${maskReference}/Length ${imageData.length} >>\nstream\n`, 'binary');
+    const imageHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${source.width} /Height ${source.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${imageFilter} ${maskReference}/Length ${imageData.length} >>\nstream\n`, 'binary');
     objects.push(Buffer.concat([imageHeader, imageData, Buffer.from('\nendstream', 'binary')]));
-    if (image.alpha) {
-      const alphaData = deflateSync(image.alpha);
-      const alphaHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaData.length} >>\nstream\n`, 'binary');
+    if (source.alpha) {
+      const alphaData = deflateSync(source.alpha);
+      const alphaHeader = Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${source.width} /Height ${source.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${alphaData.length} >>\nstream\n`, 'binary');
       objects.push(Buffer.concat([alphaHeader, alphaData, Buffer.from('\nendstream', 'binary')]));
     }
-    const contentObject = objects.length + 1;
-    objects.push(Buffer.concat([Buffer.from(`<< /Length ${stream.length} >>\nstream\n`, 'binary'), stream, Buffer.from('\nendstream', 'binary')]));
-    objects[2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /Im1 ${imageObject} 0 R >> >> /Contents ${contentObject} 0 R >>`;
-  } else {
-    const contentObject = objects.length + 1;
-    objects.push(Buffer.concat([Buffer.from(`<< /Length ${stream.length} >>\nstream\n`, 'binary'), stream, Buffer.from('\nendstream', 'binary')]));
-    objects[2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents ${contentObject} 0 R >>`;
-  }
+    return imageObject;
+  };
+  const logoObject = addImageObject(logo);
+  const imageObject = image ? addImageObject(image, driverPhoto) : null;
+  const contentObject = objects.length + 1;
+  objects.push(Buffer.concat([Buffer.from(`<< /Length ${stream.length} >>\nstream\n`, 'binary'), stream, Buffer.from('\nendstream', 'binary')]));
+  objects[2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /Logo ${logoObject} 0 R${imageObject ? ` /Im1 ${imageObject} 0 R` : ''} >> >> /Contents ${contentObject} 0 R >>`;
   const chunks: Buffer[] = [Buffer.from('%PDF-1.4\n%DrivX\n', 'binary')];
   const offsets = [0];
   let length = chunks[0]!.length;
@@ -401,7 +406,7 @@ function invoiceEmailHtml(input: { recipient: string; title: string; invoiceNumb
     : isReceipt ? 'Your final fare and completed trip receipt are attached as a PDF.' : 'Your final fare and completed trip invoice are attached as a PDF.';
   const amountLabel = isDriver ? 'Platform remittance' : 'Trip total';
   const pending = input.issuerConfigured ? '' : '<p style="margin:16px 0 0;color:#64748b;font-size:12px;line-height:1.5">Registered business name and GSTIN are not configured yet. This PDF is a trip receipt; new tax invoices will include the issuer details after they are saved in DrivX Admin.</p>';
-  return `<!doctype html><html><body style="margin:0;background:#f6f3ee;font-family:Arial,Helvetica,sans-serif;color:#15171d;padding:28px 16px"><div style="max-width:620px;margin:0 auto"><div style="padding:10px 4px 22px"><table role="presentation" cellpadding="0" cellspacing="0" style="width:100%"><tr><td><span style="display:inline-block;width:38px;height:38px;line-height:38px;text-align:center;border-radius:11px;background:#2860ef;color:#fff;font-size:24px;font-weight:bold;vertical-align:middle">D</span><span style="margin-left:10px;color:#172a63;font-size:23px;font-weight:bold;vertical-align:middle">DrivX</span></td><td style="text-align:right;color:#657187;font-size:10px;letter-spacing:.04em">${eyebrow}</td></tr></table></div><div style="background:#fff;border:1px solid #dedbd5;border-radius:16px;padding:26px 24px"><h1 style="margin:0 0 10px;font-size:23px;line-height:1.25;color:#17191f">${heading}</h1><p style="margin:0 0 18px;color:#596273;font-size:14px;line-height:1.6">Hi ${escapeHtml(input.recipient)}, ${description}</p><div style="background:#f5f3ef;border-radius:12px;padding:18px 20px"><div style="margin-bottom:15px;color:#657187;font-size:10px;letter-spacing:.04em">BOOKING REFERENCE</div><div style="margin-bottom:18px;color:#172a63;font-size:19px;font-weight:bold">${escapeHtml(input.reference)}</div><table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #dedbd5;padding-top:13px"><tr><td style="padding-top:13px;color:#596273;font-size:13px">${isReceipt ? 'Receipt number' : 'Invoice number'}</td><td style="padding-top:13px;text-align:right;color:#17191f;font-size:13px;font-weight:bold">${escapeHtml(input.invoiceNumber)}</td></tr><tr><td style="padding-top:10px;color:#596273;font-size:13px">${amountLabel}</td><td style="padding-top:10px;text-align:right;color:#17191f;font-size:15px;font-weight:bold">${escapeHtml(input.total)}</td></tr></table></div><div style="margin-top:18px;border:1px solid #dedbd5;border-radius:12px;padding:14px 16px"><span style="color:#2860ef;font-size:12px;font-weight:bold">PDF</span><span style="margin-left:12px;color:#17191f;font-size:13px">${documentName} · ${escapeHtml(input.invoiceNumber)}.pdf</span></div>${pending}<p style="margin:22px 0 0;color:#17191f;font-size:13px;font-weight:bold">Thanks for riding with DrivX.</p><p style="margin:7px 0 0;color:#657187;font-size:12px;line-height:1.5">Need help? ${escapeHtml(CUSTOMER_CARE_CONTACTS.email)}<br>${CUSTOMER_CARE_CONTACTS.phones.map((phone) => escapeHtml(phone.label)).join(' · ')}</p></div><p style="margin:16px 4px 0;color:#657187;font-size:10px;line-height:1.5">This email contains the ${documentName.toLowerCase()} for the completed trip shown above.</p></div></body></html>`;
+  return `<!doctype html><html><body style="margin:0;background:#f6f3ee;font-family:Arial,Helvetica,sans-serif;color:#15171d;padding:28px 16px"><div style="max-width:620px;margin:0 auto"><div style="padding:10px 4px 22px"><table role="presentation" cellpadding="0" cellspacing="0" style="width:100%"><tr><td><img src="${escapeHtml(`${PUBLIC_ORIGIN}/assets/drivx-horizontal-lockup.png`)}" width="136" height="36" alt="DrivX" style="display:block;width:136px;height:36px;object-fit:contain"></td><td style="text-align:right;color:#657187;font-size:10px;letter-spacing:.04em">${eyebrow}</td></tr></table></div><div style="background:#fff;border:1px solid #dedbd5;border-radius:16px;padding:26px 24px"><h1 style="margin:0 0 10px;font-size:23px;line-height:1.25;color:#17191f">${heading}</h1><p style="margin:0 0 18px;color:#596273;font-size:14px;line-height:1.6">Hi ${escapeHtml(input.recipient)}, ${description}</p><div style="background:#f5f3ef;border-radius:12px;padding:18px 20px"><div style="margin-bottom:15px;color:#657187;font-size:10px;letter-spacing:.04em">BOOKING REFERENCE</div><div style="margin-bottom:18px;color:#172a63;font-size:19px;font-weight:bold">${escapeHtml(input.reference)}</div><table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #dedbd5;padding-top:13px"><tr><td style="padding-top:13px;color:#596273;font-size:13px">${isReceipt ? 'Receipt number' : 'Invoice number'}</td><td style="padding-top:13px;text-align:right;color:#17191f;font-size:13px;font-weight:bold">${escapeHtml(input.invoiceNumber)}</td></tr><tr><td style="padding-top:10px;color:#596273;font-size:13px">${amountLabel}</td><td style="padding-top:10px;text-align:right;color:#17191f;font-size:15px;font-weight:bold">${escapeHtml(input.total)}</td></tr></table></div><div style="margin-top:18px;border:1px solid #dedbd5;border-radius:12px;padding:14px 16px"><span style="color:#2860ef;font-size:12px;font-weight:bold">PDF</span><span style="margin-left:12px;color:#17191f;font-size:13px">${documentName} · ${escapeHtml(input.invoiceNumber)}.pdf</span></div>${pending}<p style="margin:22px 0 0;color:#17191f;font-size:13px;font-weight:bold">Thanks for riding with DrivX.</p><p style="margin:7px 0 0;color:#657187;font-size:12px;line-height:1.5">Need help? ${escapeHtml(CUSTOMER_CARE_CONTACTS.email)}<br>${CUSTOMER_CARE_CONTACTS.phones.map((phone) => escapeHtml(phone.label)).join(' · ')}</p></div><p style="margin:16px 4px 0;color:#657187;font-size:10px;line-height:1.5">This email contains the ${documentName.toLowerCase()} for the completed trip shown above.</p></div></body></html>`;
 }
 
 async function reserveInvoiceNumbers(bookingId: string, invoiceData: Data, completedAtMs: number): Promise<Data> {

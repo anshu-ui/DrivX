@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f3f0eb">
-  <meta name="description" content="The DrivX app is coming soon to the App Store and Google Play. Book a trusted driver online in the meantime.">
-  <title>DrivX app — Coming soon</title>
+  <meta name="description" content="Download DrivX Customer or Driver for Android, or get the DrivX app for iPhone.">
+  <title>Download DrivX apps</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -21,7 +21,7 @@
     .page:after{width:360px;height:360px;bottom:-245px;left:-170px;box-shadow:0 0 0 36px rgba(17,17,19,.018)}
     .topbar{height:82px;width:min(1160px,calc(100% - 48px));margin:auto;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(17,17,19,.1)}
     .brand{display:inline-flex;align-items:center;gap:11px;text-decoration:none;font-size:20px;font-weight:800;letter-spacing:-.055em;color:var(--ink)}
-    .brand-mark{width:35px;height:35px;display:grid;place-items:center;border-radius:12px;background:var(--blue);color:white;font-size:17px;box-shadow:0 7px 16px rgba(37,99,235,.2)}
+    .brand img{display:block;width:136px;height:auto}
     .availability{display:flex;align-items:center;gap:9px;padding:9px 13px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.78);font-family:"DM Mono",monospace;font-size:10px;font-weight:500;color:#267150;letter-spacing:.035em}
     .live-dot{width:8px;height:8px;border-radius:50%;background:#27ad72;box-shadow:0 0 0 0 rgba(39,173,114,.42);animation:pulse 1.8s infinite}
     main{width:min(1160px,calc(100% - 48px));margin:auto;flex:1;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(340px,.92fr);align-items:center;gap:clamp(38px,8vw,110px);padding:68px 0 84px}
@@ -31,13 +31,21 @@
     h1{margin:0;max-width:600px;font-size:clamp(44px,6.2vw,76px);line-height:1.035;letter-spacing:-.075em;font-weight:800;color:var(--ink)}
     h1 em{font-style:normal;color:var(--blue2)}
     .lead{margin:23px 0 0;max-width:510px;color:#555452;font-size:16px;line-height:1.8}
-    .store-box{display:flex;align-items:center;gap:14px;margin-top:29px;padding:15px 17px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.84);box-shadow:0 10px 35px rgba(17,17,19,.045)}
+    .store-list{display:grid;gap:18px;margin-top:29px}
+    .store-group{display:grid;gap:9px}
+    .store-group-title{margin:0 0 1px;color:var(--muted);font-family:"DM Mono",monospace;font-size:10px;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
+    .store-box{min-width:0;display:flex;align-items:center;gap:14px;padding:15px 17px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.84);box-shadow:0 10px 35px rgba(17,17,19,.045);text-decoration:none;transition:transform .2s,border-color .2s,box-shadow .2s}
+    .store-box:hover{transform:translateY(-2px);border-color:rgba(37,99,235,.42);box-shadow:0 14px 35px rgba(17,17,19,.09)}
+    .store-box:focus-visible{outline:3px solid rgba(37,99,235,.25);outline-offset:3px}
+    .store-box.is-disabled{cursor:default;background:rgba(245,242,236,.72);box-shadow:none}
+    .store-box.is-disabled:hover{transform:none;border-color:var(--line);box-shadow:none}
     .store-icon{width:43px;height:43px;flex:none;display:grid;place-items:center;border-radius:14px;background:#edf2ff;color:var(--blue)}
     .store-icon svg{width:22px;height:22px}
     .store-copy{min-width:0}
     .store-copy strong{display:block;font-size:13px;font-weight:800;color:var(--ink)}
     .store-copy small{display:block;margin-top:4px;color:var(--muted);font-size:11px;line-height:1.5}
     .store-status{margin-left:auto;padding:7px 9px;border-radius:999px;background:#edf2ff;color:var(--blue);font-family:"DM Mono",monospace;font-size:9px;font-weight:500;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
+    .store-status.is-soon{background:#e9e6df;color:#66635d}
     .actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:26px}
     .button{min-height:49px;padding:0 20px;display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid transparent;border-radius:13px;text-decoration:none;font-size:12px;font-weight:800;transition:transform .2s,box-shadow .2s,background .2s}
     .button:hover{transform:translateY(-2px)}
@@ -85,25 +93,45 @@
     @media(max-width:390px){.store-box{padding:12px;gap:10px}.store-status{font-size:8px;padding:6px}.actions{align-items:stretch}.button{flex:1;padding:0 12px}.visual-wrap{transform:scale(.93);margin:-15px 0}.floating-chip.one{right:-8px}.floating-chip.two{left:-8px}}
     @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
   </style>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261215b">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico?v=20261215b">
+  <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=20261215b">
 </head>
 <body>
   <div class="page">
     <header class="topbar">
-      <a class="brand" href="/" aria-label="DrivX home"><span class="brand-mark">D</span><span>DrivX</span></a>
+      <a class="brand" href="/" aria-label="DrivX home"><img src="/assets/drivx-horizontal-lockup.png?v=20261215b" alt="DrivX"></a>
       <div class="availability"><span class="live-dot"></span><span>ONLINE BOOKING IS LIVE · DELHI NCR</span></div>
     </header>
     <main>
       <section class="copy" aria-labelledby="title">
-        <div class="kicker"><span></span> YOUR RIDE, ONE TAP AWAY</div>
-        <h1 id="title">The DrivX app<br>is <em>coming soon.</em></h1>
-        <p class="lead" id="store-message">A smoother way to book trusted drivers is on its way. We’re putting the finishing touches on the DrivX app.</p>
-        <div class="store-box">
-          <span class="store-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.7" width="14" height="18.6" rx="3"/><path d="M9 6h6M10 18h4"/></svg>
-          </span>
-          <span class="store-copy"><strong id="store-title">Coming soon to Google Play</strong><small id="store-subtitle">We’ll share the download link as soon as it’s ready.</small></span>
-          <span class="store-status">Coming soon</span>
-        </div>
+        <div class="kicker"><span></span> DRIVX MOBILE APPS</div>
+        <h1 id="title">Your trusted driver,<br><em>one tap away.</em></h1>
+        <p class="lead" id="store-message">On Android, choose the Customer or Driver app. The iPhone Customer app is available now; the iPhone Driver app is coming soon.</p>
+        <nav class="store-list" aria-label="Download DrivX apps">
+          <section class="store-group" id="android-apps" aria-labelledby="android-title">
+            <h2 class="store-group-title" id="android-title">Android · Google Play</h2>
+            <a class="store-box" href="https://play.google.com/store/apps/details?id=in.drivx.customer&amp;pcampaignid=web_share" aria-label="Download DrivX Customer from Google Play">
+              <span class="store-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.2 2.1c-.1.2-.2.5-.2.9v18c0 .4.1.7.2.9L13.7 12z" fill="#32c5f4"/><path d="M3.2 2.1 14.5 12l4.1-4.2L5.3 1.4c-.8-.4-1.6-.1-2.1.7z" fill="#34a853"/><path d="m14.5 12 4.1-4.2 3.2 1.8c.9.5.9 1.8 0 2.3l-3.2 1.8z" fill="#fbbc04"/><path d="m3.2 21.9 11.3-9.9 4.1 4.2-13.3 7.6c-.8-.4-1.6-.1-2.1-.7z" fill="#ea4335"/></svg></span>
+              <span class="store-copy"><strong>DrivX Customer</strong><small>Book and manage your trips</small></span><span class="store-status">Open</span>
+            </a>
+            <a class="store-box" href="https://play.google.com/store/apps/details?id=in.drivx.driver&amp;pcampaignid=web_share" aria-label="Download DrivX Driver from Google Play">
+              <span class="store-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.2 2.1c-.1.2-.2.5-.2.9v18c0 .4.1.7.2.9L13.7 12z" fill="#32c5f4"/><path d="M3.2 2.1 14.5 12l4.1-4.2L5.3 1.4c-.8-.4-1.6-.1-2.1.7z" fill="#34a853"/><path d="m14.5 12 4.1-4.2 3.2 1.8c.9.5.9 1.8 0 2.3l-3.2 1.8z" fill="#fbbc04"/><path d="m3.2 21.9 11.3-9.9 4.1 4.2-13.3 7.6c-.8-.4-1.6-.1-2.1-.7z" fill="#ea4335"/></svg></span>
+              <span class="store-copy"><strong>DrivX Driver</strong><small>Go online and manage trips</small></span><span class="store-status">Open</span>
+            </a>
+          </section>
+          <section class="store-group" id="iphone-apps" aria-labelledby="iphone-title">
+            <h2 class="store-group-title" id="iphone-title">iPhone · App Store</h2>
+            <a class="store-box" href="https://apps.apple.com/in/app/drivx-book-a-driver/id6837783176" aria-label="Download DrivX Customer for iPhone from the App Store">
+              <span class="store-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M18.71 19.5c-.83 1.24-1.71 2.48-3.05 2.5-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.54-1.7-2.46-3-6.98-1.25-10.03.87-1.52 2.43-2.48 4.12-2.51 1.3-.02 2.53.87 3.29.87.75 0 2.24-1.07 3.78-.92.64.28 2.43.78 3.58 2.94-.09.06-2.13 1.24-2.11 3.7.03 2.95 2.59 3.93 2.62 3.94-.02.07-.41 1.41-1.28 2.82M13.66 5.08c.68-.82 1.14-1.96 1.02-3.08-1 .04-2.22.67-2.94 1.49-.65.74-1.22 1.9-1.07 3.01 1.12.09 2.3-.57 2.99-1.42"/></svg></span>
+              <span class="store-copy"><strong>DrivX Customer</strong><small>Book and manage your trips</small></span><span class="store-status">Open</span>
+            </a>
+            <div class="store-box is-disabled" aria-label="DrivX Driver for iPhone is coming soon">
+              <span class="store-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.7" width="14" height="18.6" rx="3"/><path d="M9 6h6M10 18h4"/></svg></span>
+              <span class="store-copy"><strong>DrivX Driver</strong><small>Driver app for iPhone</small></span><span class="store-status is-soon">Coming soon</span>
+            </div>
+          </section>
+        </nav>
         <div class="actions">
           <a class="button button-primary" href="/customer/sign-in">Book online now
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
@@ -114,7 +142,7 @@
       </section>
       <div class="visual-wrap" aria-hidden="true">
         <div class="halo"></div>
-        <div class="floating-chip one"><span class="chip-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M12 4v16"/></svg></span>Simple booking, soon</div>
+        <div class="floating-chip one"><span class="chip-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M12 4v16"/></svg></span>Ready to book</div>
         <div class="phone">
           <div class="phone-screen">
             <div class="notch"></div>
@@ -139,16 +167,7 @@
   </div>
   <script>
     const params=new URLSearchParams(location.search);
-    const store=params.get("store");
-    if(store==="app-store"){
-      document.title="DrivX app — Coming soon to the App Store";
-      document.getElementById("store-title").textContent="Coming soon to the App Store";
-      document.getElementById("store-subtitle").textContent="The iPhone app is in the works. Check back soon for the download link.";
-    }else{
-      document.title="DrivX app — Coming soon to Google Play";
-      document.getElementById("store-title").textContent="Coming soon to Google Play";
-      document.getElementById("store-subtitle").textContent="The Android app is in the works. Check back soon for the download link.";
-    }
+    document.title=params.get("store")==="google-play"?"Choose DrivX Android app":"Download DrivX apps";
     document.getElementById("year").textContent=new Date().getFullYear();
   </script>
 </body>

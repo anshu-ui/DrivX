@@ -287,7 +287,7 @@ export default function DriverHome() {
                   <Text variant="label" tone="brand">Customer fare estimate · incl. GST</Text>
                   <Text variant="label" tone="brand">{formatINR(offer.estimate.totalPaise)}</Text>
                 </View>
-                <View style={{ borderRadius: theme.radius.sm, backgroundColor: theme.colors.primarySoft, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
+                <View style={{ borderRadius: theme.radius.sm, backgroundColor: theme.colors.surface, borderWidth: theme.borderWidth.thin, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
                   {offer.estimatedDriverNetPaise !== null ? (
                     <>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
@@ -409,7 +409,7 @@ export default function DriverHome() {
             <View accessibilityLabel={`Latest trip split: DrivX commission ${Math.round(priced[0].split!.rate * 100)} percent; you kept ${formatINR(priced[0].split!.netPaise)}`}>
               <View style={{ height: 8, overflow: 'hidden', borderRadius: 999, flexDirection: 'row', backgroundColor: theme.colors.surfaceMuted }}>
                 <View style={{ width: `${Math.max(0, Math.min(100, priced[0].split!.rate * 100))}%`, backgroundColor: theme.colors.primary }} />
-                <View style={{ flex: 1, backgroundColor: theme.colors.primarySoft }} />
+                <View style={{ flex: 1, backgroundColor: theme.colors.border }} />
               </View>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: theme.spacing.xs }}>
                 <Text variant="caption" tone="muted">DrivX · {Math.round(priced[0].split!.rate * 100)}% + applicable tax</Text>

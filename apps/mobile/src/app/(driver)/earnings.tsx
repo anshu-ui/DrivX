@@ -125,8 +125,8 @@ export default function DriverEarnings() {
               {([
                 ['today', 'Today'], ['week', 'This week'], ['month', 'This month'],
               ] as const).map(([key, label]) => (
-                <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: period === key }} onPress={() => setPeriod(key)} style={{ flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: period === key ? theme.colors.primary : theme.colors.border, backgroundColor: period === key ? theme.colors.primarySoft : theme.colors.surface, paddingHorizontal: 6 }}>
-                  <Text variant="caption" tone={period === key ? 'primary' : 'muted'}>{label}</Text>
+                <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: period === key }} onPress={() => setPeriod(key)} style={{ flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 999, borderWidth: period === key ? 2 : 1, borderColor: period === key ? theme.colors.primaryInk : theme.colors.border, backgroundColor: theme.colors.surface, paddingHorizontal: 6 }}>
+                  <Text variant="caption" tone={period === key ? 'primary' : 'muted'} style={period === key ? { fontWeight: '700' } : undefined}>{label}</Text>
                 </Pressable>
               ))}
             </View>
