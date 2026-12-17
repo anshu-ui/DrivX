@@ -74,6 +74,7 @@ export function useCreateBooking() {
     mutationFn: async (input: {
       pickup: Place;
       destination: Place;
+      stops?: Place[];
       serviceTypeId: CreateBookingInput['serviceTypeId'];
       tripDirection: CreateBookingInput['tripDirection'];
       preferences: CreateBookingInput['preferences'];
@@ -84,7 +85,9 @@ export function useCreateBooking() {
       redeemWalletPaise?: number;
       redeemMilesPoints?: number;
       customerTaxDetails?: { businessName: string; gstin: string };
+      businessAccountId?: string;
       whatsappUpdatesOptIn?: boolean;
+      conditionReportOptIn?: boolean;
       preferredDriverBookingId?: string;
     }) => {
       const payload: CreateBookingInput = {

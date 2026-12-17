@@ -151,6 +151,7 @@ const quoteFields = z.object({
   serviceTypeId: zodEnum(SERVICE_TYPE_IDS),
   pickup: placeInputSchema,
   destination: placeInputSchema,
+  stops: z.array(placeInputSchema).max(2).optional(),
   /** Epoch ms in the zone's time; null means "as soon as a driver is free". */
   scheduledForMs: z.number().int().positive().nullable().default(null),
   packageTierId: z
@@ -178,10 +179,18 @@ const distinctEndpoints = (value: {
 
 const NOT_THE_SAME_PLACE = 'Pickup and destination cannot be the same';
 
+const validStops = (value: { serviceTypeId: ServiceTypeId; tripDirection: TripDirection; pickup: { location: { lat: number; lng: number } }; destination: { location: { lat: number; lng: number } }; stops?: { location: { lat: number; lng: number } }[] }) => {
+  if (!value.stops?.length) return true;
+  if (value.tripDirection !== 'one_way' || value.serviceTypeId === 'chauffeur_daily') return false;
+  const points = [value.pickup, ...value.stops, value.destination].map((p) => p.location.lat + ',' + p.location.lng);
+  return new Set(points).size === points.length;
+};
+const STOP_ERROR = { message: 'Add distinct stops to a one-way trip only', path: ['stops'] };
+
 export const fareQuoteInputSchema = quoteFields.refine((value) => value.tripDirection === 'round_trip' || distinctEndpoints(value), {
   message: NOT_THE_SAME_PLACE,
   path: ['destination'],
-});
+}).refine(validStops, STOP_ERROR);
 
 /** Read-only checkout validation for a coupon against the current server quote. */
 export const couponPreviewInputSchema = quoteFields
@@ -189,7 +198,7 @@ export const couponPreviewInputSchema = quoteFields
   .refine((value) => value.tripDirection === 'round_trip' || distinctEndpoints(value), {
     message: NOT_THE_SAME_PLACE,
     path: ['destination'],
-  });
+  }).refine(validStops, STOP_ERROR);
 
 export const createBookingInputSchema = quoteFields
   .extend({
@@ -199,6 +208,8 @@ export const createBookingInputSchema = quoteFields
       businessName: z.string().trim().min(1).max(120),
       gstin: z.string().trim().toUpperCase().regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'Enter a valid 15-character GSTIN'),
     }).optional(),
+    conditionReportOptIn: z.boolean().optional(),
+    businessAccountId: z.string().trim().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
     /** Explicit opt-in to WhatsApp booking confirmation and service updates. */
     whatsappUpdatesOptIn: z.boolean().optional(),
     /** A completed booking used to request its driver first; the server verifies ownership and completion. */
@@ -211,6 +222,7 @@ export const createBookingInputSchema = quoteFields
     idempotencyKey: z.string().uuid(),
   })
   .refine((value) => value.tripDirection === 'round_trip' || distinctEndpoints(value), { message: NOT_THE_SAME_PLACE, path: ['destination'] })
+  .refine(validStops, STOP_ERROR)
   .refine(
     (value) => value.scheduledForMs === null || value.scheduledForMs >= Date.now() + 30 * 60 * 1000,
     { message: 'Pickups must be scheduled at least 30 minutes ahead', path: ['scheduledForMs'] },

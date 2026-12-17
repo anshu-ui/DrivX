@@ -32,6 +32,8 @@ export default function AnnouncementsPage() {
   const [items, setItems] = useState<Announcement[]>([]);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [brief, setBrief] = useState('');
+  const [generating, setGenerating] = useState(false);
   const [audience, setAudience] = useState<Audience>('all');
   const [sendApp, setSendApp] = useState(true);
   const [sendWhatsApp, setSendWhatsApp] = useState(false);
@@ -90,6 +92,27 @@ export default function AnnouncementsPage() {
     }
   }
 
+  async function generateDraft() {
+    if (brief.trim().length < 8) return;
+    setGenerating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const draft = await callFunction<{ brief: string; audience: Audience }, { title: string; body: string; source: 'gemini' | 'template'; reason?: 'billing' | 'unavailable' }>(
+        firebaseClients(), 'generateAdminAnnouncement', { brief: brief.trim(), audience },
+      );
+      setTitle(draft.title);
+      setBody(draft.body);
+      setNotice(draft.source === 'template'
+        ? `Local draft added. Gemini ${draft.reason === 'billing' ? 'billing needs attention' : 'is unavailable'}. Review and edit before sending.`
+        : 'AI draft added. Review and edit it before sending.');
+    } catch (caught) {
+      setError(describe(caught));
+    } finally {
+      setGenerating(false);
+    }
+  }
+
   async function runAction(action: 'repeat' | 'withdraw', item: Announcement) {
     if (action === 'withdraw' && !window.confirm('Remove this announcement from DrivX app inboxes? A push already shown by the phone cannot be recalled.')) return;
     setActionId(item.id);
@@ -138,6 +161,17 @@ export default function AnnouncementsPage() {
                 <option value="drivers">Drivers</option>
               </select>
             </label>
+            <div className="grid gap-2 rounded-xl border border-line bg-surface-muted p-4">
+              <label className="grid gap-1.5 text-sm font-semibold text-ink-muted">Draft with AI
+                <textarea value={brief} onChange={(event) => setBrief(event.target.value)} maxLength={1000} rows={3}
+                  placeholder="Describe the update, audience and exact offer terms. Avoid personal information."
+                  className="rounded-control border border-line bg-surface px-3 py-2 text-ink" />
+              </label>
+              <button type="button" onClick={() => void generateDraft()} disabled={generating || brief.trim().length < 8}
+                className="justify-self-start rounded-control bg-accent px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+                {generating ? 'Generating…' : 'Generate message'}
+              </button>
+            </div>
             <label className="grid gap-1.5 text-sm font-semibold text-ink-muted">Notification title <span className="font-normal">{title.length}/80</span>
               <input required maxLength={80} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="For example: A new offer for your next trip" className="min-h-11 rounded-control border border-line bg-surface px-3 text-ink placeholder:text-ink-faint" />
             </label>

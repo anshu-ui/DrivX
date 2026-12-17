@@ -45,7 +45,7 @@ const STALE_AFTER_MS = 90_000;
 const LEAFLET_VERSION = '1.9.4';
 let leafletLoading: Promise<Leaflet> | null = null;
 
-function loadLeaflet(): Promise<Leaflet> {
+export function loadLeaflet(): Promise<Leaflet> {
   if (window.L) return Promise.resolve(window.L);
   if (leafletLoading) return leafletLoading;
   if (!document.getElementById('drivx-admin-leaflet-css')) {

@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { router } from 'expo-router';
+import { callFunction } from '@drivx/firebase-client';
+import { firebase } from '../../lib/firebase';
 import {
   Button,
   Card,
@@ -27,6 +29,8 @@ import { TripMapPanel } from '../../features/customer/TripMapPanel';
 import { TripTrackingShare } from '../../features/customer/TripTrackingShare';
 import { useLiveCustomerFix, useLiveDriverFix } from '../../features/customer/liveLocation';
 import { usePublishDriverLocation } from '../../features/driver/dispatch';
+import { TripChangeCard } from '../../features/trip/TripChangeCard';
+import { TripConditionCard } from '../../features/trip/TripConditionCard';
 import { PickupWaitCard } from '../../features/trip/PickupWaitCard';
 
 /**
@@ -42,6 +46,11 @@ import { PickupWaitCard } from '../../features/trip/PickupWaitCard';
 export default function DriverTrip() {
   const theme = useTheme();
   const trip = useDriverTrip();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   usePublishDriverLocation(false, trip.data?.id ?? null);
   const driverFix = useLiveDriverFix(trip.data?.id, Boolean(trip.data));
   const customerFix = useLiveCustomerFix(trip.data?.id, Boolean(trip.data?.startOdometerKm !== null && trip.data?.startOdometerKm !== undefined));
@@ -52,6 +61,19 @@ export default function DriverTrip() {
         <StateView kind="loading" />
       </Screen>
     );
+  }
+
+  if (trip.isError && trip.data && now - trip.dataUpdatedAt < 15 * 60_000) {
+    const last = trip.data;
+    return <Screen><Card style={{ gap: theme.spacing.sm }}>
+      <Text variant="subheading" tone="brand">Connection interrupted</Text>
+      <Text variant="caption" tone="muted">Last confirmed {dateTime(trip.dataUpdatedAt)} · Read-only view</Text>
+      <Text variant="bodyStrong">{last.reference} · {statusLabel(last.status)}</Text>
+      <Text variant="body">Pickup · {addressLine(last.pickup)}</Text>
+      <Text variant="body">Drop · {addressLine(last.destination)}</Text>
+      <Text variant="caption" tone="muted">Reconnect to refresh the trip before accepting changes or submitting readings.</Text>
+      <Button label="Retry connection" loading={trip.isFetching} onPress={() => void trip.refetch()} />
+    </Card></Screen>;
   }
 
   if (trip.isError) {
@@ -106,6 +128,10 @@ export default function DriverTrip() {
             </Text>
             <Text variant="body">{addressLine(view.pickup)}</Text>
           </View>
+          {view.stops.map((stop, i) => <View key={i} style={{ gap: theme.spacing.xxs }}>
+            <Text variant="label" tone="muted">Stop {i + 1}{i < view.stopReachedCount ? ' · Reached' : ''}</Text>
+            <Text variant="body">{addressLine(stop)}</Text>
+          </View>)}
           {view.serviceTypeId === 'chauffeur_daily' ? (
             <View style={{ gap: theme.spacing.xxs }}>
               <Text variant="label" tone="muted">Daily duty</Text>
@@ -117,6 +143,9 @@ export default function DriverTrip() {
               <Text variant="body">{addressLine(view.destination)}</Text>
             </View>
           )}
+          {view.plannedEndAtMs && ['trip_started', 'in_progress'].includes(view.status) ? (
+            <Text variant="caption" tone="muted">Approved planned end · {dateTime(view.plannedEndAtMs)}</Text>
+          ) : null}
           {view.scheduledForMs ? (
             <Text variant="caption" tone="faint">
               Booked for {dateTime(view.scheduledForMs)}
@@ -143,6 +172,9 @@ export default function DriverTrip() {
             </View>
           ) : null}
         </Card>
+
+        <TripChangeCard bookingId={view.id} status={view.status} serviceTypeId={view.serviceTypeId}
+          tripDirection={view.tripDirection} stopCount={view.stops.length} pending={view.pendingTripChange} driver />
 
         {!started && view.estimate ? (
           <Card tone="inset" style={{ gap: theme.spacing.sm }}>
@@ -186,6 +218,7 @@ export default function DriverTrip() {
         <TripMapPanel
           pickup={view.pickup}
           destination={view.serviceTypeId === 'chauffeur_daily' ? null : view.destination}
+          stops={view.stops}
           driverFix={driverFix}
           customerFix={customerFix}
           routeMode={['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? 'pickup' : 'trip'}
@@ -203,6 +236,9 @@ export default function DriverTrip() {
           </Text> : null}
         </Card> : null}
 
+        {started && ['trip_started', 'in_progress'].includes(view.status) && view.stopReachedCount < view.stops.length
+          ? <NextStopCard trip={view} /> : null}
+
         {started ? <TripTrackingShare bookingId={view.id} /> : null}
 
         {!started ? <PickupWaitCard
@@ -213,6 +249,7 @@ export default function DriverTrip() {
           active={view.status === 'driver_arrived'}
         /> : null}
 
+        {view.conditionReportOptIn ? <TripConditionCard bookingId={view.id} driver status={view.status} /> : null}
         {!started ? <StartForm trip={view} /> : null}
 
         {started ? <CloseForm trip={view} /> : null}
@@ -228,6 +265,42 @@ export default function DriverTrip() {
   );
 }
 
+/** The next optional waypoint, recorded by the server in itinerary order. */
+function NextStopCard({ trip }: { trip: DriverTripView }) {
+  const theme = useTheme();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const stop = trip.stops[trip.stopReachedCount];
+  if (!stop) return null;
+  const markReached = async () => {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await callFunction(firebase(), 'markTripStopReached', { bookingId: trip.id, index: trip.stopReachedCount });
+      setNotice('Stop recorded. Your itinerary will update shortly.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not record this stop. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const navigate = () => {
+    const destination = encodeURIComponent(String(stop.location.lat) + ',' + String(stop.location.lng));
+    void Linking.openURL('https://www.google.com/maps/dir/?api=1&destination=' + destination + '&travelmode=driving')
+      .catch(() => setNotice('Could not open Maps. Check that a maps app is available.'));
+  };
+  return (
+    <Card style={{ gap: theme.spacing.sm }}>
+      <Text variant="overline" tone="brand">NEXT STOP · {trip.stopReachedCount + 1} OF {trip.stops.length}</Text>
+      <Text variant="subheading">{addressLine(stop)}</Text>
+      <Button label="Navigate to stop" appearance="secondary" fullWidth onPress={navigate} />
+      <Button label="Mark stop reached" appearance="primary" fullWidth loading={busy} onPress={() => void markReached()} />
+      {notice ? <Text variant="caption" tone="muted">{notice}</Text> : null}
+    </Card>
+  );
+}
+
 /** The code the customer read out, and the dial standing at pickup. */
 function StartForm({ trip }: { trip: DriverTripView }) {
   const theme = useTheme();
@@ -237,6 +310,17 @@ function StartForm({ trip }: { trip: DriverTripView }) {
   const [code, setCode] = useState('');
   const [km, setKm] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [backupConfirm, setBackupConfirm] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  async function requestBackup() {
+    setBackupBusy(true); setNotice(null);
+    try {
+      await callFunction(firebase(), 'releaseTripForBackup', { bookingId: trip.id, reason: 'Driver cannot reach pickup' });
+      router.replace('/(driver)');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not confirm backup. Refresh your trips.');
+    } finally { setBackupBusy(false); }
+  }
   const pickupLocation = trip.pickup?.location ?? null;
 
   const submit = () => {
@@ -291,6 +375,11 @@ function StartForm({ trip }: { trip: DriverTripView }) {
               else setNotice('Customer notified: you’re on the way to pickup.');
             })}
           />
+          {backupConfirm ? <View style={{ gap: theme.spacing.xs }}>
+            <Text variant="caption" tone="muted">This returns the trip to dispatch and takes you offline.</Text>
+            <Button label="Confirm return to dispatch" loading={backupBusy} onPress={() => void requestBackup()} />
+            <Button label="Keep trip" appearance="secondary" onPress={() => setBackupConfirm(false)} />
+          </View> : <Button label="Cannot reach pickup" appearance="secondary" onPress={() => setBackupConfirm(true)} />}
           <Button
             label="I’m here at pickup"
             loading={arrival.isPending}

@@ -11,9 +11,10 @@ export { notifyBookingCreated, notifyBookingStateChanged, notifyDriverDueCreated
 export { deliverNotificationPush } from './functions/pushNotifications';
 export { getDriverEarningsSummary } from './functions/driverEarnings';
 export { closeIdleWhatsAppSupportTickets, notifySupportTicketCreated, notifySupportTicketMessage, notifySupportTicketStatusChanged } from './functions/supportTickets';
-export { adminAnnouncementCreated } from './functions/adminAnnouncements';
+export { adminAnnouncementCreated, generateAdminAnnouncement } from './functions/adminAnnouncements';
 export { setDriverVerification } from './functions/driverVerification';
 export { adminManageBooking, adminSetDriverAccountStatus, resetDriverOnboarding } from './functions/adminOperations';
+export { manageAdminCustomers } from './functions/adminCustomers';
 export {
   publishDriverCardOnAssignmentEvent,
   publishDriverCardOnImportedBookingEvent,
@@ -24,7 +25,11 @@ export { flagDriverOnFirstUpload, flagDriverOnResubmission } from './functions/d
 export { manualAssign, publishDriverLocation, respondToAssignment, setAvailability, startTripApproach } from './functions/dispatch';
 export { acceptDutyTerms } from './functions/duty';
 export { driverGateway } from './functions/driverGateway';
-export { requestAccountDeletion, finalizeAccountDeletion, retryAccountDeletionJobs } from './functions/accountDeletion';
+export {
+  trackBookingFunnel, getBookingConversion, getDemandMap, getPaymentRecovery,
+  refreshPaymentRecovery, getEarningGoal, setEarningGoal,
+} from './functions/insights';
+export { requestAccountDeletion, finalizeAccountDeletion, retryAccountDeletionJobs, reconcileOrphanDriverProfiles } from './functions/accountDeletion';
 export { beginDriverOnboarding, provisionNewAccount, provisionSelf, submitDriverApplication } from './functions/identity';
 export { createPaymentOrder, paymentWebhook } from './functions/payments';
 export { whatsappWebhook } from './functions/whatsappWebhook';
@@ -49,3 +54,17 @@ export {
   tripCodes,
   verifyTripOtp,
 } from './functions/trip';
+
+export { scheduledSystemHealth, getServiceQuality, getDemandForecast, inspectFare, listFareReviews, saveFareReview, getSystemHealth, runSystemHealth } from './functions/serviceInsights';
+
+export { manageBusinessAccount, manageBusinessMember, listBusinessAccounts, getMyBusinessAccount, getBusinessStatement } from './functions/businessAccounts';
+
+export { sweepBackupDispatch, releaseTripForBackup, adminReleaseTripForBackup, getBackupDispatch, saveBackupPolicy } from './functions/backupDispatch';
+
+export { sweepTripConditions, submitTripCondition, getTripCondition, getTripConditionPhoto } from './functions/tripCondition';
+
+export { markTripStopReached } from './functions/tripStops';
+
+export { previewTripChange, respondTripChange, manageTripTemplate, getTripTemplates, getDriverDutyCalendar, suggestTripPickupTimes, scheduledTripChangeDispatchRetry } from './functions/tripChanges';
+
+export { sweepPickupDelays, recordBookingReviewSignals, categorizeRatingFeedback, listOperationsSignals, reviewOperationsSignal, getSignalFeedback } from './functions/operationsSignals';

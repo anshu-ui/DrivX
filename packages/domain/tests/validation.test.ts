@@ -87,3 +87,18 @@ describe('signUpProfileInputSchema', () => {
     expect(signUpProfileInputSchema.safeParse({ fullName: 'Amit', email: '' }).success).toBe(false);
   });
 });
+
+describe('multi-stop booking validation', () => {
+  const stop = { ...bookingInput.pickup, label: 'Market', location: { lat: 28.62, lng: 77.22 } };
+  it('accepts up to two distinct stops on a one-way trip', () => {
+    expect(createBookingInputSchema.safeParse({ ...bookingInput, stops: [stop] }).success).toBe(true);
+    expect(createBookingInputSchema.safeParse({ ...bookingInput, stops: [stop, { ...stop, location: { lat: 28.625, lng: 77.223 } }] }).success).toBe(true);
+  });
+  it('rejects duplicate, excessive and round-trip stops', () => {
+    for (const stops of [[bookingInput.pickup], [stop, stop], [stop, stop, stop]]) {
+      expect(createBookingInputSchema.safeParse({ ...bookingInput, stops }).success).toBe(false);
+    }
+    expect(createBookingInputSchema.safeParse({ ...bookingInput, tripDirection: 'round_trip', stops: [stop] }).success).toBe(false);
+    expect(createBookingInputSchema.safeParse({ ...bookingInput, serviceTypeId: 'chauffeur_daily', stops: [stop] }).success).toBe(false);
+  });
+});

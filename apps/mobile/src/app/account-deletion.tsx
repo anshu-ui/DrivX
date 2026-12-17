@@ -33,7 +33,7 @@ export default function AccountDeletionScreen() {
       router.replace('/sign-in');
       Alert.alert(
         'Account deletion started',
-        'Your sign-in is disabled now. DrivX is removing your profile, uploads and personal data in the background; this usually takes a few minutes. A completion email will be sent if your account has a verified email address. Anonymized payment or tax totals may be retained for business records.',
+        'Your sign-in is disabled now. DrivX is removing your profile, uploads and personal data in the background until processing completes. A completion email will be sent if your account has a verified email address. Issued invoices and required billing records may be retained for tax and accounting. Deleted uploads may remain in protected cloud storage for seven days.',
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'We could not start account deletion. Please try again.');

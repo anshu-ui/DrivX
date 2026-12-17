@@ -1,3 +1,4 @@
+import { readBusinessSettlement } from './businessAccounts';
 import { onCall } from 'firebase-functions/v2/https';
 import { z } from 'zod';
 import {
@@ -735,10 +736,14 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
   const summaryDoc = db().doc(`${COLLECTIONS.tripSummaries}/${input.bookingId}`);
 
   await db().runTransaction(async (tx) => {
+    const current = booking.businessAccountId ? await tx.get(bookingDoc) : null;
+    const settlement = current?.exists ? await readBusinessSettlement(tx, current.data() ?? {}, finalFare.totalPaise) : null;
+    if (settlement) settlement.apply();
     tx.set(
       bookingDoc,
       {
         status: 'completed',
+        ...(settlement ? { businessReservation: settlement.reservation } : {}),
         // Closing with the customer's end code records the cash the driver
         // collected directly. DrivX never settles the customer's trip fare.
         paymentStatus: 'cash_collected',

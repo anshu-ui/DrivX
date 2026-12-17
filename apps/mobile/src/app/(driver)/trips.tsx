@@ -14,6 +14,7 @@ import {
   useTheme,
 } from '@drivx/ui';
 import { formatINR, gstComponentsFor, gstTypeForRoute, type GstType } from '@drivx/domain';
+import { DriverDutyCalendar } from '../../features/driver/DriverDutyCalendar';
 import { RequireApproval } from '../../components/RequireApproval';
 import { useDriverTrip } from '../../features/driver/trip-control';
 import { useDriverDues } from '../../features/driver/profile';
@@ -93,6 +94,7 @@ export default function DriverTrips() {
       <View style={{ gap: theme.spacing.lg }}>
         <ScreenHeader title="Your trips" />
         <RequireApproval>
+          <DriverDutyCalendar />
           {trips.isError ? (
             <StateView
               kind="error"

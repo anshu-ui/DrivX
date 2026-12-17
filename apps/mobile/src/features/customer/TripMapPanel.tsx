@@ -14,6 +14,7 @@ function coordinates(place: Place | null | undefined) {
 export function TripMapPanel({
   pickup,
   destination,
+  stops = [],
   driverFix,
   customerFix,
   routePolyline,
@@ -25,6 +26,7 @@ export function TripMapPanel({
 }: {
   pickup: Place | null | undefined;
   destination: Place | null | undefined;
+  stops?: Place[];
   driverFix?: LiveDriverFix | null;
   customerFix?: LiveDriverFix | null;
   routePolyline?: string | null;
@@ -40,6 +42,7 @@ export function TripMapPanel({
   const nativeMapReportedRef = useRef(false);
   const pickupPoint = coordinates(pickup);
   const destinationPoint = coordinates(destination);
+  const stopPoints = stops.map(coordinates).filter((point) => point !== null);
   const driverPoint = driverFix ? { latitude: driverFix.lat, longitude: driverFix.lng } : null;
   const customerPoint = customerFix ? { latitude: customerFix.lat, longitude: customerFix.lng } : null;
   const routeCoordinates = decodePolyline(routePolyline);
@@ -51,7 +54,7 @@ export function TripMapPanel({
   // made the live driver-to-pickup preview unreadable.
   const routeBounds = routeMode === 'pickup'
     ? [...routeCoordinates, pickupPoint, ...(routeCoordinates.length > 1 ? [] : [driverPoint])].filter((point) => point !== null)
-    : [pickupPoint, destinationPoint, ...routeCoordinates].filter((point) => point !== null);
+    : [pickupPoint, ...stopPoints, destinationPoint, ...routeCoordinates].filter((point) => point !== null);
   const points = routeBounds.length > 1
     ? routeBounds
     : routeMode === 'pickup'
@@ -86,8 +89,9 @@ export function TripMapPanel({
     return () => clearTimeout(timeout);
   }, [extra?.mapsAndroidConfigured, reportNativeMapOutcome]);
 
+  const waypointQuery = stopPoints.length ? '&waypoints=' + encodeURIComponent(stopPoints.map((p) => p.latitude + ',' + p.longitude).join('|')) : '';
   const webMapUrl = pickupPoint && destinationPoint
-    ? `https://maps.google.com/maps?saddr=${pickupPoint.latitude},${pickupPoint.longitude}&daddr=${destinationPoint.latitude},${destinationPoint.longitude}&output=embed`
+    ? `https://maps.google.com/maps?saddr=${pickupPoint.latitude},${pickupPoint.longitude}&daddr=${destinationPoint.latitude},${destinationPoint.longitude}${waypointQuery}&output=embed`
     : `https://maps.google.com/maps?q=${centre.latitude},${centre.longitude}&z=${zoom}&output=embed`;
 
   return (
@@ -115,6 +119,7 @@ export function TripMapPanel({
           cameraPosition={{ coordinates: centre, zoom }}
           markers={[
             ...(pickupPoint ? [{ id: 'pickup', coordinates: pickupPoint, title: 'Pickup', tintColor: theme.colors.primary }] : []),
+            ...(routeMode === 'trip' ? stopPoints.map((point, i) => ({ id: 'stop-' + i, coordinates: point, title: 'Stop ' + (i + 1), tintColor: theme.colors.primary })) : []),
             ...(routeMode === 'trip' && destinationPoint ? [{ id: 'destination', coordinates: destinationPoint, title: 'Destination', tintColor: theme.colors.primaryInk }] : []),
             ...(driverPoint ? [{ id: 'driver', coordinates: driverPoint, title: driverFix?.stale ? `${driverTitle} · last update is stale` : driverTitle, tintColor: theme.colors.primaryInk, systemImage: 'car.fill' }] : []),
             ...(customerPoint ? [{ id: 'customer', coordinates: customerPoint, title: customerFix?.stale ? 'Customer · last update is stale' : 'Customer', tintColor: theme.colors.primaryInk, systemImage: 'figure.walk' }] : []),
@@ -129,6 +134,7 @@ export function TripMapPanel({
           cameraPosition={{ coordinates: centre, zoom }}
           markers={[
             ...(pickupPoint ? [{ id: 'pickup', coordinates: pickupPoint, title: 'Pickup', snippet: pickup?.label ?? '' }] : []),
+            ...(routeMode === 'trip' ? stopPoints.map((point, i) => ({ id: 'stop-' + i, coordinates: point, title: 'Stop ' + (i + 1), snippet: stops[i]?.label ?? '' })) : []),
             ...(routeMode === 'trip' && destinationPoint ? [{ id: 'destination', coordinates: destinationPoint, title: 'Destination', snippet: destination?.label ?? '' }] : []),
             ...(driverPoint ? [{ id: 'driver', coordinates: driverPoint, title: driverFix?.stale ? `${driverTitle} · last update is stale` : driverTitle, snippet: 'Live booking location' }] : []),
             ...(customerPoint ? [{ id: 'customer', coordinates: customerPoint, title: customerFix?.stale ? 'Customer · last update is stale' : 'Customer', snippet: 'Live customer location' }] : []),

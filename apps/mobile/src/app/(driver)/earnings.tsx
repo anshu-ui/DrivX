@@ -6,6 +6,7 @@ import { RequireApproval } from '../../components/RequireApproval';
 import { useDriverDues } from '../../features/driver/profile';
 import { FunctionCallError } from '@drivx/firebase-client';
 import { useDrivenTrips, useDriverEarningsSummary, type DrivenTrip } from '../../features/driver/trips';
+import { DriverEarningPlanner } from '../../features/driver/DriverEarningPlanner';
 
 /** Labelled money line, the way a receipt reads: description on the left, amount on the right. */
 function Line({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
@@ -81,6 +82,7 @@ export default function DriverEarnings() {
       <View style={{ gap: theme.spacing.lg }}>
         <ScreenHeader title="Earnings" />
         <RequireApproval>
+          <DriverEarningPlanner summary={summary.data} />
           {trips.isError ? (
             <StateView
               kind="error"

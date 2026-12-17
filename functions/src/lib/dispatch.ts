@@ -261,7 +261,7 @@ async function alreadyOffered(bookingId: string): Promise<Set<string>> {
     const expiresAtMs = epochMs(data.expiresAtMs);
     const liveOffer = status === 'offered' && expiresAtMs !== null && expiresAtMs > now;
     const driverAnswered = status === 'accepted' || status === 'declined';
-    const adminRevoked = status === 'revoked' && data.revokeReason !== 'driver_accepted_another_booking';
+    const adminRevoked = status === 'revoked' && !['driver_accepted_another_booking', 'booking_rescheduled'].includes(String(data.revokeReason));
     if (liveOffer || driverAnswered || adminRevoked) already.add(uid);
   }
   return already;
@@ -281,6 +281,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
   }
 
   const status = booking.status as BookingStatus;
+  if (booking.backupDispatchLocked === true) return { bookingId, offered: null, offeredCount: 0, skipped: [] };
   // A booking with a driver, a running trip, or a closed outcome is not for sale.
   if (status !== 'requested' && status !== 'searching_driver') {
     log({ fn: 'offerTrip', outcome: 'not_offerable', bookingId, status });
@@ -325,8 +326,10 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
 
   // An expired, declined or revoked first offer must not loop back to the same
   // driver. Keep them out of the ordinary fallback pool for this booking.
-  if (preferredUid && preferredAssignment?.exists) offeredAlready.add(preferredUid);
-  const preferredProfile = preferredUid && !preferredAssignment?.exists
+  const preferredPreviouslyTried = Boolean(preferredAssignment?.exists &&
+    !(preferredAssignmentData?.status === 'revoked' && preferredAssignmentData.revokeReason === 'booking_rescheduled'));
+  if (preferredUid && preferredPreviouslyTried) offeredAlready.add(preferredUid);
+  const preferredProfile = preferredUid && !preferredPreviouslyTried
     ? waiting.find((profile) => profile.uid === preferredUid && driverSupportsServiceType(profile.serviceTypeIds, booking.serviceTypeId as ServiceTypeId))
     : undefined;
   const candidatePool = preferredProfile
@@ -394,7 +397,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
         if (!liveBooking.exists || !liveProfile.exists) throw new Error('booking_or_driver_missing');
         const liveBookingData = liveBooking.data() ?? {};
         const liveProfileData = liveProfile.data() ?? {};
-        if ((liveBookingData.status !== 'requested' && liveBookingData.status !== 'searching_driver') || liveBookingData.assignedDriverUid != null) {
+        if (liveBookingData.backupDispatchLocked === true || (liveBookingData.status !== 'requested' && liveBookingData.status !== 'searching_driver') || liveBookingData.assignedDriverUid != null) {
           throw new Error('booking_no_longer_waiting');
         }
         if (liveProfileData.accountStatus === 'suspended' || liveProfileData.verificationStatus !== 'approved' || liveProfileData.availabilityState !== 'online') {
@@ -413,7 +416,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
             (existingStatus === 'expired' || existingStatus === 'offered') &&
             (existingStatus === 'expired' || (existingExpiry !== null && existingExpiry <= Date.now()));
           const wasRevokedByOtherAcceptance =
-            existingStatus === 'revoked' && existingData.revokeReason === 'driver_accepted_another_booking';
+            existingStatus === 'revoked' && ['driver_accepted_another_booking', 'booking_rescheduled'].includes(String(existingData.revokeReason));
           if (!expiredOffer && !wasRevokedByOtherAcceptance) return false;
           attempt = Number(existingData.attempt ?? 0) + 1;
         }

@@ -30,6 +30,7 @@ import { toEpochMs } from '@drivx/firebase-client';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
 import { isLive } from './labels';
+import { tripChangeOf, type TripChange } from '../trip/changeTypes';
 
 /**
  * Reads the customer is allowed to make directly.
@@ -53,6 +54,8 @@ export type BookingView = {
     vehicleDescription: string | null;
     notes: string | null;
   } | null;
+  pendingTripChange: TripChange | null;
+  plannedEndAtMs: number | null;
   preferredDriverName: string | null;
   createdAtMs: number | null;
   scheduledForMs: number | null;
@@ -63,6 +66,9 @@ export type BookingView = {
   pickupWaitRatePaise: number;
   pickup: Place | null;
   destination: Place | null;
+  stops: Place[];
+  stopReachedCount: number;
+  conditionReportOptIn: boolean;
   routePolyline: string | null;
   pickupRoutePolyline: string | null;
   estimatedDistanceMeters: number | null;
@@ -294,6 +300,8 @@ function bookingView(snap: QueryDocumentSnapshot): BookingView {
       vehicleDescription: text(preferences.vehicleDescription),
       notes: text(preferences.notes),
     } : null,
+    pendingTripChange: tripChangeOf(data.pendingTripChange),
+    plannedEndAtMs: toEpochMs(data.plannedEndAtMs),
     preferredDriverName: text(data.preferredDriverName),
     createdAtMs: toEpochMs(data.createdAtMs),
     scheduledForMs: toEpochMs(data.scheduledForMs),
@@ -304,6 +312,9 @@ function bookingView(snap: QueryDocumentSnapshot): BookingView {
     pickupWaitRatePaise: Number.isFinite(Number(pricingSnapshot.waitChargePerMinutePaise)) ? Number(pricingSnapshot.waitChargePerMinutePaise) : 200,
     pickup: placeOf(data.pickup),
     destination: placeOf(data.destination),
+    conditionReportOptIn: data.conditionReportOptIn === true,
+    stopReachedCount: Array.isArray(data.stopReachedAtMs) ? data.stopReachedAtMs.length : 0,
+    stops: Array.isArray(data.stops) ? data.stops.map(placeOf).filter((place): place is Place => place !== null) : [],
     routePolyline: typeof data.routePolyline === 'string' ? data.routePolyline : null,
     pickupRoutePolyline: typeof eta?.routePolyline === 'string' ? eta.routePolyline : null,
     estimatedDistanceMeters: typeof data.estimatedDistanceMeters === 'number' ? data.estimatedDistanceMeters : null,
@@ -467,11 +478,11 @@ export function useBookingDetail(bookingId: string | undefined) {
   });
 }
 
-export function useSavedPlaces() {
+export function useSavedPlaces(enabled = true) {
   const { user } = useSession();
   return useQuery({
     queryKey: ['savedPlaces', user?.uid ?? 'anon'],
-    enabled: Boolean(user),
+    enabled: Boolean(user) && enabled,
     queryFn: async () => {
       // No orderBy: the collection-group index covers (uid, label), and the
       // client can sort a list this short itself.

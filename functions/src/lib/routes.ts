@@ -83,12 +83,17 @@ export async function measureRoute(
   origin: GeoPointLite,
   destination: GeoPointLite,
   departAtMs: number | null,
+  stops: GeoPointLite[] = [],
 ): Promise<RouteMeasurement> {
   const key = process.env.GOOGLE_ROUTES_API_KEY?.trim();
-  if (origin.lat === destination.lat && origin.lng === destination.lng) {
+  if (!stops.length && origin.lat === destination.lat && origin.lng === destination.lng) {
     return { distanceMeters: 0, durationSeconds: 0, source: key ? 'google_routes' : 'haversine_fallback', encodedPolyline: null };
   }
-  if (!key) return straightLine(origin, destination);
+  const fallback = () => {
+    const points = [origin, ...stops, destination];
+    return { ...straightLine(origin, destination), distanceMeters: points.slice(1).reduce((sum, p, i) => sum + straightLineMeters(points[i]!, p), 0) };
+  };
+  if (!key) return fallback();
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ROUTES_TIMEOUT_MS);
@@ -110,6 +115,7 @@ export async function measureRoute(
       body: JSON.stringify({
         origin: point(origin),
         destination: point(destination),
+        ...(stops.length ? { intermediates: stops.map(point) } : {}),
         travelMode: 'DRIVE',
         // Immediate trips carry no routing preference: the enum has no "least time"
         // value, and the traffic-aware ones need a departure time in the future.
@@ -144,7 +150,7 @@ export async function measureRoute(
         reason: error instanceof Error ? error.message : String(error),
       }),
     );
-    return straightLine(origin, destination);
+    return fallback();
   } finally {
     clearTimeout(timer);
   }

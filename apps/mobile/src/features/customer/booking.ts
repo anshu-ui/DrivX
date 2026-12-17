@@ -278,6 +278,7 @@ export type TripDraft = {
   serviceTypeId: ServiceTypeId | null;
   pickup: Place | null;
   destination: Place | null;
+  stops?: Place[];
   scheduledForMs: number | null;
   packageTierId: string | null;
   /** Decides which pricing rule the server quotes against. */
@@ -303,6 +304,7 @@ export function tripIdentity(draft: TripDraft): string {
     pickup.location.lng.toFixed(5),
     destination.location.lat.toFixed(5),
     destination.location.lng.toFixed(5),
+    ...(draft.stops ?? []).map((stop) => stop.location.lat.toFixed(5) + "," + stop.location.lng.toFixed(5)),
   ].join('|');
 }
 
@@ -316,6 +318,7 @@ export function useFareQuote(draft: TripDraft) {
       tripDirection: draft.tripDirection,
       pickup: draft.pickup,
       destination: draft.destination,
+      stops: draft.stops,
       scheduledForMs: draft.scheduledForMs,
       packageTierId: draft.packageTierId ?? undefined,
     });

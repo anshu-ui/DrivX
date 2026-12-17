@@ -35,6 +35,7 @@ import {
 import { db, epochMs, rtdb, serverTimestamp } from '../lib/admin';
 import { CALLABLE_OPTIONS, RATE_LIMITS } from '../lib/config';
 import { offerTrip } from '../lib/dispatch';
+import { readBusinessReservation, reserveBusiness, readBusinessSettlement } from './businessAccounts';
 import { deliverInbox } from '../lib/notify';
 import { configuredCommissionTerms } from '../lib/dues';
 import { failedPrecondition, parseInput, permissionDenied, resourceExhausted } from '../lib/errors';
@@ -264,7 +265,7 @@ export const quoteFare = onCall(CALLABLE_OPTIONS, async (request) => {
 
   const nowMs = Date.now();
   const departAtMs = input.scheduledForMs ?? nowMs;
-  const route = await measureRoute(input.pickup.location, input.destination.location, departAtMs);
+  const route = await measureRoute(input.pickup.location, input.destination.location, departAtMs, input.stops?.map((stop) => stop.location));
   const serviceTypeId = effectiveServiceType(input.serviceTypeId, input.tripDirection, route.distanceMeters);
   const ctx = await loadPricingContext(serviceTypeId, input.tripDirection);
 
@@ -308,7 +309,7 @@ export async function previewCouponForCaller(caller: Caller, rawInput: unknown) 
 
   const nowMs = Date.now();
   const departAtMs = input.scheduledForMs ?? nowMs;
-  const route = await measureRoute(input.pickup.location, input.destination.location, departAtMs);
+  const route = await measureRoute(input.pickup.location, input.destination.location, departAtMs, input.stops?.map((stop) => stop.location));
   const serviceTypeId = effectiveServiceType(input.serviceTypeId, input.tripDirection, route.distanceMeters);
   const ctx = await loadPricingContext(serviceTypeId, input.tripDirection);
   const breakdown = priceTrip({
@@ -428,8 +429,8 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
   const input = parseInput(createBookingInputSchema, request.data);
   const userAccountRef = db().doc(`${COLLECTIONS.users}/${caller.uid}`);
   const userAccount = await userAccountRef.get();
-  if (userAccount.exists && ['deletion_requested', 'deleted'].includes(String(userAccount.get('accountStatus')))) {
-    throw failedPrecondition('This account is being deleted and can no longer create bookings.');
+  if (userAccount.exists && ['suspended', 'deletion_requested', 'deleted'].includes(String(userAccount.get('accountStatus')))) {
+    throw failedPrecondition('This account cannot create bookings. Contact support if you need help.');
   }
   const customerProfile = await db().doc(`${COLLECTIONS.customerProfiles}/${caller.uid}`).get();
   const customerFullName = String(customerProfile.data()?.fullName ?? '').trim();
@@ -488,7 +489,7 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
     );
   }
 
-  const route = await measureRoute(input.pickup.location, input.destination.location, departAtMs);
+  const route = await measureRoute(input.pickup.location, input.destination.location, departAtMs, input.stops?.map((stop) => stop.location));
   const serviceTypeId = effectiveServiceType(input.serviceTypeId, input.tripDirection, route.distanceMeters);
   const ctx = await loadPricingContext(serviceTypeId, input.tripDirection);
   const breakdown = priceTrip({
@@ -524,6 +525,8 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
   const bookingId = `bk-${input.idempotencyKey}`;
   const bookingRef = db().doc(`bookings/${bookingId}`);
   const eventRef = db().doc(`bookings/${bookingId}/events/ev-booking_created`);
+  const funnelRef = db().doc('bookingFunnelSessions/' +
+    createHash('sha256').update(caller.uid + ':' + input.idempotencyKey).digest('hex'));
 
   const existing = await bookingRef.get();
   if (existing.exists) {
@@ -536,16 +539,17 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
   let rewardSnapshot = { couponCode: null as string | null, walletRedeemedPaise: 0, milesRedeemedPoints: 0, discountPaise: 0, customerPayablePaise: breakdown.totalPaise, driverSubsidyPaise: 0 };
   let concurrentReplay = false;
   await db().runTransaction(async (tx) => {
-    const [bookingExists, currentUserAccount, rewardSettings, rewardAccount, coupon, couponUse, walletLedger, milesLedger, couponLedger] = await Promise.all([
+    const [bookingExists, currentUserAccount, rewardSettings, rewardAccount, coupon, couponUse, walletLedger, milesLedger, couponLedger, funnel] = await Promise.all([
       tx.get(bookingRef),
       tx.get(userAccountRef),
       tx.get(rewardConfigRef), tx.get(customerRewardRef), couponRef ? tx.get(couponRef) : Promise.resolve(null),
-      couponUseRef ? tx.get(couponUseRef) : Promise.resolve(null), tx.get(walletLedgerRef), tx.get(milesLedgerRef), tx.get(couponLedgerRef),
+      couponUseRef ? tx.get(couponUseRef) : Promise.resolve(null), tx.get(walletLedgerRef), tx.get(milesLedgerRef), tx.get(couponLedgerRef), tx.get(funnelRef),
     ]);
     if (bookingExists.exists) { concurrentReplay = true; return; }
-    if (['deletion_requested', 'deleted'].includes(String(currentUserAccount.get('accountStatus')))) {
-      throw failedPrecondition('This account is being deleted and can no longer create bookings.');
+    if (['suspended', 'deletion_requested', 'deleted'].includes(String(currentUserAccount.get('accountStatus')))) {
+      throw failedPrecondition('This account cannot create bookings. Contact support if you need help.');
     }
+    const business = input.businessAccountId ? await readBusinessReservation(tx, caller.uid, input.businessAccountId, breakdown.totalPaise, nowMs) : null;
     if (walletLedger.exists || milesLedger.exists || couponLedger.exists) throw new HttpsError('already-exists', 'This booking key has already used rewards.');
     const cfg = rewardSettings.data() ?? {};
     const rewardsEnabled = cfg.enabled !== false;
@@ -582,12 +586,17 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
     // recorded as a platform-funded subsidy and later added to payable rewards.
     const discountPaise = couponDiscount + walletRedeemed + milesDiscount;
     rewardSnapshot = { couponCode: couponCode || null, walletRedeemedPaise: walletRedeemed, milesRedeemedPoints: actualMilesPoints, discountPaise, customerPayablePaise: breakdown.totalPaise - discountPaise, driverSubsidyPaise: discountPaise };
+    if (funnel.exists) tx.set(funnelRef, { confirmed: true, updatedAtMs: nowMs }, { merge: true });
+    if (business) reserveBusiness(tx, business);
     tx.set(bookingRef, {
         id: bookingId,
         reference,
         customerUid: caller.uid,
-        customerTaxDetails: input.customerTaxDetails ?? null,
+        customerTaxDetails: business?.taxDetails ?? input.customerTaxDetails ?? null,
+        businessAccountId: business?.reservation.accountId ?? null,
+        businessReservation: business?.reservation ?? null,
         whatsappUpdatesOptIn: input.whatsappUpdatesOptIn === true,
+        conditionReportOptIn: input.conditionReportOptIn === true,
         assignedDriverUid: null,
         // Rebook requests go to this driver's eligible account first. Dispatch
         // falls back to the usual pool if they are unavailable or do not accept.
@@ -606,6 +615,7 @@ export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
         paymentStatus: 'estimated',
         pickup: input.pickup,
         destination: input.destination,
+        stops: input.stops ?? [],
         // Radius comes from the service type; the centre is the customer's own
         // pickup pin, because the arrival fence has to sit around where they are.
         pickupGeofence: {
@@ -882,8 +892,11 @@ export async function cancelBookingForCaller(caller: Caller, raw: unknown) {
       : null;
     const driverProfile = driverProfileRef ? await tx.get(driverProfileRef) : null;
 
+    const businessSettlement = await readBusinessSettlement(tx, data, 0);
+    if (businessSettlement) businessSettlement.apply();
     const fromStatus = status;
     tx.update(bookingRef, {
+      ...(businessSettlement ? { businessReservation: businessSettlement.reservation } : {}),
       status: 'cancelled',
       cancellation: {
         by: 'customer',

@@ -41,6 +41,7 @@ import {
   type TripDirection,
   type Transmission,
 } from '@drivx/domain';
+import { QuickTripTemplates } from '../../features/customer/TripTemplates';
 import { BrandBar } from '../../components/BrandBar';
 import { MobileWelcomeHero } from '../../components/MobileWelcomeHero';
 import { useSession } from '../../features/auth/AuthProvider';
@@ -51,6 +52,7 @@ import {
 } from '../../features/customer/queries';
 import { PlaceSearchPanel } from '../../features/customer/PlaceSearchPanel';
 import { newIdempotencyKey, useCreateBooking } from '../../features/customer/mutations';
+import { trackBookingFunnel } from '../../features/customer/bookingFunnel';
 import { TripMapPanel } from '../../features/customer/TripMapPanel';
 import { PricingSheet } from '../../features/customer/PricingPanel';
 import { PickupTimeWheelModal } from '../../features/customer/PickupTimeWheelModal';
@@ -188,10 +190,22 @@ export default function CustomerHome() {
   const [couponPreviewErrorState, setCouponPreviewErrorState] = useState<{ identity: string; message: string } | null>(null);
   const [useWallet, setUseWallet] = useState(false);
   const [useMiles, setUseMiles] = useState(false);
+  const [business, setBusiness] = useState<{ uid: string; id: string; name: string; gstin: string; maxBookingPaise: number } | null>(null);
+  const [useBusiness, setUseBusiness] = useState(false);
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void callFunction<Record<string, never>, { account: { id: string; name: string; gstin: string; maxBookingPaise: number } | null }>(firebase(), 'getMyBusinessAccount', {})
+      .then(({ account }) => { if (active && account) setBusiness({ ...account, uid: userId }); })
+      .catch(() => { /* Personal booking remains available when business access cannot be checked. */ });
+    return () => { active = false; };
+  }, [userId]);
+  const businessAccount = business?.uid === userId ? business : null;
   const [gstDetailsOpen, setGstDetailsOpen] = useState(false);
   const [gstBusinessName, setGstBusinessName] = useState('');
   const [gstin, setGstin] = useState('');
   const [gstDetailsError, setGstDetailsError] = useState<string | null>(null);
+  const [conditionOptIn, setConditionOptIn] = useState(false);
   const [whatsappUpdatesOptIn, setWhatsappUpdatesOptIn] = useState(false);
   const [rebookAppliedId, setRebookAppliedId] = useState<string | null>(null);
   const [preferredDriverBookingId, setPreferredDriverBookingId] = useState<string | null>(null);
@@ -224,7 +238,8 @@ export default function CustomerHome() {
    */
   const [pickupPicked, setPickupPicked] = useState<PickedEnd | null>(null);
   const [destinationPicked, setDestinationPicked] = useState<PickedEnd | null>(null);
-  const [picking, setPicking] = useState<'pickup' | 'dropoff' | null>(null);
+  const [stops, setStops] = useState<PickedEnd[]>([]);
+  const [picking, setPicking] = useState<'pickup' | 'dropoff' | 'stop' | null>(null);
   const [openBox, setOpenBox] = useState<'duration' | null>(null);
   const [pickupTimeOpen, setPickupTimeOpen] = useState(false);
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
@@ -269,6 +284,9 @@ export default function CustomerHome() {
       setDestinationPicked({ place: previous.destination, name: previous.destination.label, key: `rebook-${previous.id}-dropoff` });
       setDestinationId(null);
     }
+    setStops(previous.stops.map((place, index) => ({
+      place, name: place.label, key: `rebook-${previous.id}-stop-${index}`,
+    })));
     if (previous.serviceTypeId && SERVICE_TYPE_IDS.includes(previous.serviceTypeId)) {
       setServiceTypeId(previous.serviceTypeId);
     }
@@ -285,9 +303,11 @@ export default function CustomerHome() {
     setCouponPreview(null);
     setUseWallet(false);
     setUseMiles(false);
+    setUseBusiness(false);
     setGstBusinessName('');
     setGstin('');
     setGstDetailsError(null);
+    setConditionOptIn(false);
     setWhatsappUpdatesOptIn(false);
     setIdempotencyKey(newIdempotencyKey());
     setPreferredDriverBookingId(
@@ -343,11 +363,13 @@ export default function CustomerHome() {
     ? (pickupPicked?.name ?? savedPickup?.name ?? 'Return to pickup')
     : destinationPicked?.name ?? savedDestination?.name ?? 'Choose drop-off';
 
+  const activeStops = tripDirection === 'one_way' && service?.id !== 'chauffeur_daily' ? stops.map((stop) => stop.place) : [];
   const draft: TripDraft = {
     serviceTypeId: service?.id ?? null,
     tripDirection,
     pickup,
     destination,
+    stops: activeStops,
     scheduledForMs,
     packageTierId,
   };
@@ -397,6 +419,15 @@ export default function CustomerHome() {
   }, [breakdown, identity]);
 
   const quoteExpired = breakdown ? isQuoteExpired(breakdown, nowMs) : false;
+  const visibleServiceId = breakdown && !quoteExpired ? service?.id : undefined;
+  useEffect(() => {
+    if (userId) trackBookingFunnel(idempotencyKey, 'opened');
+  }, [userId, idempotencyKey]);
+  useEffect(() => {
+    if (userId && visibleServiceId) {
+      trackBookingFunnel(idempotencyKey, 'fare_shown', visibleServiceId);
+    }
+  }, [userId, idempotencyKey, visibleServiceId]);
   const samePlace = tripDirection !== 'round_trip' &&
     pickup !== null &&
     destination !== null &&
@@ -567,6 +598,7 @@ export default function CustomerHome() {
           )
         ) : null}
 
+        <QuickTripTemplates />
         <View style={{ gap: theme.spacing.xs }}>
           <Text variant="overline" tone="primary">YOUR DRIVX JOURNEY</Text>
           <Text variant="heading" tone="brand">Choose your service</Text>
@@ -852,6 +884,15 @@ export default function CustomerHome() {
                   </Text>
                 ) : null}
 
+                {selectedMode !== 'daily' && tripDirection === 'one_way' ? <View style={{ gap: theme.spacing.xs }}>
+                  {stops.map((stop, index) => <View key={stop.key + index} style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+                    <View style={{ flex: 1 }}><Text variant="caption" tone="muted">Stop {index + 1}</Text>
+                      <Text variant="bodyStrong" numberOfLines={2}>{stop.name}</Text></View>
+                    <Button label="Remove" size="sm" appearance="secondary" onPress={() => setStops((items) => items.filter((_, i) => i !== index))} />
+                  </View>)}
+                  {stops.length < 2 ? <Button label="Add a stop" appearance="secondary" onPress={() => setPicking('stop')} /> : null}
+                </View> : null}
+
                 <View style={{ flexDirection: wide ? 'row' : 'column', gap: theme.spacing.sm }}>
                   <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
                     <SelectBox
@@ -996,6 +1037,7 @@ export default function CustomerHome() {
                                   tripDirection: TripDirection;
                                   pickup: Place;
                                   destination: Place;
+                                  stops?: Place[];
                                   scheduledForMs: number | null;
                                   packageTierId: string | null;
                                   couponCode: string;
@@ -1010,6 +1052,7 @@ export default function CustomerHome() {
                                   tripDirection,
                                   pickup,
                                   destination,
+                                  stops: activeStops,
                                   scheduledForMs,
                                   packageTierId,
                                   couponCode: normalizedCouponCode,
@@ -1064,7 +1107,16 @@ export default function CustomerHome() {
                         Add both places to see the fare.
                       </Text>
                     )}
-                    <Card tone="inset" style={{ gap: theme.spacing.sm, padding: theme.spacing.md }}>
+                    {businessAccount ? <Card tone="inset" style={{ gap: theme.spacing.xs }}>
+                      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: useBusiness }}
+                        onPress={() => { setUseBusiness(!useBusiness); setGstDetailsError(null); }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, minHeight: 48 }}>
+                        <Ionicons name={useBusiness ? 'checkbox' : 'square-outline'} size={24} color={theme.colors.primary} />
+                        <View style={{ flex: 1 }}><Text variant="bodyStrong">Book for {businessAccount.name}</Text>
+                          <Text variant="caption" tone="muted">GSTIN {businessAccount.gstin} · Estimate limit {money(businessAccount.maxBookingPaise)}</Text></View>
+                      </Pressable>
+                    </Card> : null}
+                    {!useBusiness || !businessAccount ? <Card tone="inset" style={{ gap: theme.spacing.sm, padding: theme.spacing.md }}>
                       <Pressable
                         accessibilityRole="button"
                         accessibilityState={{ expanded: gstDetailsOpen }}
@@ -1095,7 +1147,14 @@ export default function CustomerHome() {
                         <Text variant="caption" tone="faint">We’ll print these details on your trip invoice. Leave both blank for a personal invoice; enter both to continue.</Text>
                         {gstDetailsError ? <Text variant="caption" tone="danger" accessibilityRole="alert">{gstDetailsError}</Text> : null}
                       </View> : null}
-                    </Card>
+                    </Card> : null}
+                    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: conditionOptIn }}
+                      onPress={() => setConditionOptIn((v) => !v)}
+                      style={{ minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+                      <Ionicons name={conditionOptIn ? 'checkbox' : 'square-outline'} size={23} color={theme.colors.primary} />
+                      <View style={{ flex: 1 }}><Text variant="bodyStrong">Optional car condition report</Text>
+                        <Text variant="caption" tone="muted">Allow the driver to add pickup and drop-off photos for this trip. Visible to you, the driver and DrivX staff for up to 30 days.</Text></View>
+                    </Pressable>
                     <Pressable
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: whatsappUpdatesOptIn }}
@@ -1139,16 +1198,18 @@ export default function CustomerHome() {
                         if (!service || !pickup || !destination) return;
                         const cleanBusinessName = gstBusinessName.trim();
                         const cleanGstin = gstin.trim().toUpperCase();
-                        const hasTaxDetails = cleanBusinessName.length > 0 || cleanGstin.length > 0;
+                        const hasTaxDetails = !(useBusiness && businessAccount) && (cleanBusinessName.length > 0 || cleanGstin.length > 0);
                         if (hasTaxDetails && (!cleanBusinessName || !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(cleanGstin))) {
                           setGstDetailsOpen(true);
                           setGstDetailsError('Enter both a business name and a valid 15-character GSTIN, or leave both empty.');
                           return;
                         }
+                        trackBookingFunnel(idempotencyKey, 'submitted', service.id);
                         booking.mutate(
                           {
                             pickup,
                             destination,
+                            stops: activeStops,
                             serviceTypeId: service.id,
                             tripDirection,
                             preferences: {
@@ -1163,7 +1224,9 @@ export default function CustomerHome() {
                             redeemWalletPaise: useWallet ? (rewardCheckout?.walletPaise ?? 0) : 0,
                             redeemMilesPoints: useMiles ? (rewardCheckout?.milesPoints ?? 0) : 0,
                             whatsappUpdatesOptIn,
+                            conditionReportOptIn: conditionOptIn,
                             ...(preferredDriverBookingId ? { preferredDriverBookingId } : {}),
+                            ...(useBusiness && businessAccount ? { businessAccountId: businessAccount.id } : {}),
                             ...(hasTaxDetails ? { customerTaxDetails: { businessName: cleanBusinessName, gstin: cleanGstin } } : {}),
                             idempotencyKey,
                           },
@@ -1172,12 +1235,17 @@ export default function CustomerHome() {
                             // the reference, the status and the stored fare, so the
                             // composer keeps nothing of a finished booking behind.
                             onSuccess: (outcome) => {
-                              if (!outcome.ok) return;
+                              if (!outcome.ok) {
+                                trackBookingFunnel(idempotencyKey, 'submit_failed', service.id, undefined, outcome.error);
+                                return;
+                              }
                               const { bookingId } = outcome.result;
+                              trackBookingFunnel(idempotencyKey, 'confirmed', service.id, bookingId);
                               booking.reset();
                               setIdempotencyKey(newIdempotencyKey());
                               router.push(`/(customer)/trips/${bookingId}`);
                             },
+                            onError: (error) => trackBookingFunnel(idempotencyKey, 'submit_failed', service.id, undefined, error),
                           },
                         );
                       }}
@@ -1395,19 +1463,21 @@ export default function CustomerHome() {
 
       <Sheet
         open={picking !== null}
-        title={picking === 'pickup' ? 'Choose pickup' : 'Choose destination'}
+        title={picking === 'pickup' ? 'Choose pickup' : picking === 'stop' ? 'Choose a stop' : 'Choose destination'}
         subtitle="Search an address, use your location, or pick a saved place."
         onClose={() => setPicking(null)}
         label="Done"
       >
         {picking ? (
           <PlaceSearchPanel
-            title={picking === 'pickup' ? 'Pickup address' : 'Destination address'}
+            title={picking === 'pickup' ? 'Pickup address' : picking === 'stop' ? 'Stop address' : 'Destination address'}
             savedPlaces={places}
-            pickedPlaceId={picking === 'pickup' ? effectivePickupId : effectiveDestinationId}
+            pickedPlaceId={picking === 'pickup' ? effectivePickupId : picking === 'stop' ? null : effectiveDestinationId}
             onPick={(place, name, key) => {
               const picked = { place, name, key };
-              if (picking === 'pickup') {
+              if (picking === 'stop') {
+                setStops((items) => items.length < 2 && !items.some((item) => item.key === key) ? [...items, picked] : items);
+              } else if (picking === 'pickup') {
                 setPickupPicked(picked);
                 setPickupId(null);
               } else {

@@ -49,6 +49,21 @@ export class FunctionCallError extends Error {
 
 const emulatorBound = new WeakSet<Functions>();
 const hostingCallableNames = new Set([
+  'listOperationsSignals', 'reviewOperationsSignal', 'getSignalFeedback',
+  'suggestTripPickupTimes', 'previewTripChange', 'respondTripChange', 'manageTripTemplate', 'getTripTemplates', 'getDriverDutyCalendar',
+  'manageAdminCustomers', 'generateAdminAnnouncement',
+  'markTripStopReached',
+  'submitTripCondition', 'getTripCondition', 'getTripConditionPhoto',
+  'releaseTripForBackup', 'adminReleaseTripForBackup', 'getBackupDispatch', 'saveBackupPolicy',
+  'manageBusinessAccount', 'manageBusinessMember', 'listBusinessAccounts', 'getMyBusinessAccount', 'getBusinessStatement',
+  'getServiceQuality', 'getDemandForecast', 'inspectFare', 'listFareReviews', 'saveFareReview', 'getSystemHealth', 'runSystemHealth',
+  'trackBookingFunnel',
+  'getBookingConversion',
+  'getDemandMap',
+  'getPaymentRecovery',
+  'refreshPaymentRecovery',
+  'getEarningGoal',
+  'setEarningGoal',
   'acceptDutyTerms',
   'setAvailability',
   'publishDriverLocation',

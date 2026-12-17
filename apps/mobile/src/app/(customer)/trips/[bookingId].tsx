@@ -1,3 +1,6 @@
+import { TripChangeCard } from '../../../features/trip/TripChangeCard';
+import { SaveTripTemplate } from '../../../features/customer/TripTemplates';
+import { TripConditionCard } from '../../../features/trip/TripConditionCard';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
@@ -117,12 +120,17 @@ export default function TripDetail() {
             </Text>
             <StatusPill label={statusLabel(booking.status)} tone={statusTone(booking.status)} />
           </View>
+          {booking.conditionReportOptIn ? <TripConditionCard bookingId={booking.id} status={booking.status} /> : null}
           <Divider size="sm" />
           <View style={{ gap: theme.spacing.xxs }}>
             <Text variant="label" tone="muted">
               Pickup
             </Text>
             <Text variant="body">{addressLine(booking.pickup)}</Text>
+            {booking.stops.map((stop, i) => <View key={i}>
+              <Text variant="label" tone="muted">Stop {i + 1}{i < booking.stopReachedCount ? ' · Reached' : ''}</Text>
+              <Text variant="body">{addressLine(stop)}</Text>
+            </View>)}
           </View>
           {booking.serviceTypeId === 'chauffeur_daily' ? (
             <View style={{ gap: theme.spacing.xxs }}>
@@ -145,6 +153,9 @@ export default function TripDetail() {
             <Text variant="caption" tone="muted">
               Round trip — the driver comes back with you, so the fare is a package of hours.
             </Text>
+          ) : null}
+          {booking.plannedEndAtMs && ['trip_started', 'in_progress'].includes(booking.status) ? (
+            <Text variant="caption" tone="muted">Approved planned end · {dateTime(booking.plannedEndAtMs)}</Text>
           ) : null}
           {booking.etaMinutes !== null ? (
             <Text variant="caption" tone="muted">
@@ -182,6 +193,7 @@ export default function TripDetail() {
           <Card tone="inset" style={{ gap: theme.spacing.xs }}>
             <Text variant="subheading" tone="brand">Thanks for riding with DrivX</Text>
             <Text variant="caption" tone="muted">Your trip is complete. The final fare and trip record are saved here. Thank you for choosing DrivX.</Text>
+            <SaveTripTemplate bookingId={booking.id} />
             <Button
               label={invoiceBusy ? 'Preparing invoice…' : 'Download customer invoice PDF'}
               appearance="secondary"
@@ -199,11 +211,15 @@ export default function TripDetail() {
           </Card>
         ) : null}
 
+        <TripChangeCard bookingId={booking.id} status={booking.status} serviceTypeId={booking.serviceTypeId}
+          tripDirection={booking.tripDirection} stopCount={booking.stops.length} pending={booking.pendingTripChange} />
+
         {booking.assignedDriverUid ? (
           <>
             <TripMapPanel
               pickup={booking.pickup}
               destination={booking.serviceTypeId === 'chauffeur_daily' ? null : booking.destination}
+              stops={booking.stops}
               driverFix={driverFix}
               customerFix={customerFix}
               routeMode={['assigned', 'driver_en_route', 'driver_arrived'].includes(booking.status) ? 'pickup' : 'trip'}

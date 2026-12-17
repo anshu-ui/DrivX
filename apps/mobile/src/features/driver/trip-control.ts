@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import {
   collection,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
   limit,
   onSnapshot,
   orderBy,
@@ -24,6 +24,7 @@ import { FunctionCallError, callFunction, toEpochMs } from '@drivx/firebase-clie
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
 import { fareOf, placeOf } from '../customer/queries';
+import { tripChangeOf, type TripChange } from '../trip/changeTypes';
 
 /**
  * The trip a driver is carrying, and the three calls that move it.
@@ -48,11 +49,16 @@ const ON_DUTY: BookingStatus[] = [
 
 export type DriverTripView = {
   id: string;
+  pendingTripChange: TripChange | null;
+  plannedEndAtMs: number | null;
   reference: string;
   status: BookingStatus;
   serviceTypeId: string | null;
   pickup: Place | null;
   destination: Place | null;
+  stops: Place[];
+  stopReachedCount: number;
+  conditionReportOptIn: boolean;
   customerInstructions: string | null;
   routePolyline: string | null;
   pickupRoutePolyline: string | null;
@@ -97,11 +103,16 @@ function tripView(id: string, data: Record<string, unknown>): DriverTripView {
   const serviceTypeId = typeof data.serviceTypeId === 'string' ? data.serviceTypeId : null;
   return {
     id,
+    pendingTripChange: tripChangeOf(data.pendingTripChange),
+    plannedEndAtMs: toEpochMs(data.plannedEndAtMs),
     reference: typeof data.reference === 'string' ? data.reference : id,
     status: (typeof data.status === 'string' ? data.status : 'unknown') as BookingStatus,
     serviceTypeId,
     pickup: placeOf(data.pickup),
     destination: placeOf(data.destination),
+    conditionReportOptIn: data.conditionReportOptIn === true,
+    stopReachedCount: Array.isArray(data.stopReachedAtMs) ? data.stopReachedAtMs.length : 0,
+    stops: Array.isArray(data.stops) ? data.stops.map(placeOf).filter((place): place is Place => place !== null) : [],
     customerInstructions: serviceTypeId === 'chauffeur_daily' && typeof customerPreferences.notes === 'string'
       ? customerPreferences.notes
       : null,
@@ -175,11 +186,13 @@ export function useDriverTrip() {
   return useQuery({
     queryKey,
     enabled: Boolean(user),
+    refetchInterval: 30_000,
+    retry: 2,
     queryFn: async () => {
-      const list = await getDocs(onDutyQuery(user!.uid));
+      const list = await getDocsFromServer(onDutyQuery(user!.uid));
       if (list.empty) return null;
       const bookingId = list.docs[0]!.id;
-      let detail = await getDoc(doc(firebase().firestore, COLLECTIONS.bookings, bookingId));
+      let detail = await getDocFromServer(doc(firebase().firestore, COLLECTIONS.bookings, bookingId));
       if (!detail.exists()) return null;
       const data = detail.data() as Record<string, unknown>;
       const customerContact = data.customerContact as { phoneE164?: unknown } | null | undefined;
@@ -194,7 +207,7 @@ export function useDriverTrip() {
             'customerContactForAssignedDriver',
             { bookingId },
           );
-          detail = await getDoc(doc(firebase().firestore, COLLECTIONS.bookings, bookingId));
+          detail = await getDocFromServer(doc(firebase().firestore, COLLECTIONS.bookings, bookingId));
         } catch {
           // Keep the trip usable if the contact lookup is temporarily unavailable.
         }

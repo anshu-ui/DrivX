@@ -1,12 +1,11 @@
 'use client';
 
-import Image from 'next/image';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import Image from 'next/image';
 import { onIdTokenChanged } from 'firebase/auth';
 import { FunctionCallError, isDeadSession } from '@drivx/firebase-client';
 import { consoleAuth, firebaseClients } from './firebase';
+import { ConsoleNavigation } from './ConsoleNavigation';
 
 /**
  * The parts every console tool needs: who is signed in, the sign-in form, and
@@ -139,42 +138,16 @@ export function ConsoleHeader({
   reviewer: Reviewer | null;
   links: ConsoleLink[];
 }) {
-  const pathname = usePathname();
-  const withOperations = links.some((link) => link.href === '/operations')
-    ? links
-    : [...links, { href: '/operations', label: 'Operations monitor' }];
-  const withSupport = withOperations.some((link) => link.href === '/support')
-    ? withOperations
-    : [...withOperations, { href: '/support', label: 'Support inbox' }];
-  const navLinks = reviewer?.admin && !withSupport.some((link) => link.href === '/announcements')
-    ? [...withSupport.filter((link) => link.href !== '/'), { href: '/announcements', label: 'Push notifications' }]
-    : withSupport.filter((link) => link.href !== '/');
-  return (
-    <>
-      <aside className="console-sidebar" aria-label="DrivX admin navigation">
-        <Link href="/" aria-label="DrivX Operations home" className="console-brand">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-brand shadow-lg shadow-blue-950/20"><Image src="/logo-mark-light.png" alt="" width={28} height={28} className="h-7 w-7" priority /></span>
-          <span><span className="block text-lg font-extrabold tracking-tight text-ink">DrivX</span><span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-ink-faint">Admin workspace</span></span>
-        </Link>
-        <p className="console-section-label">WORKSPACE</p>
-        <nav aria-label="Operations" className="console-nav">
-          <Link href="/" aria-current={pathname === '/' ? 'page' : undefined} className={`console-nav-link ${pathname === '/' ? 'is-active' : ''}`}><span className="console-nav-icon">◫</span><span>Overview</span></Link>
-          {navLinks.map((link) => {
-            const active = pathname === link.href;
-            const icon = link.href === '/bookings' ? '↗' : link.href === '/verification' ? '✓' : link.href === '/announcements' ? '◉' : link.href === '/support' ? '✉' : link.href === '/operations' ? '▦' : '₹';
-            return <Link key={link.href} href={link.href} aria-current={active ? 'page' : undefined} className={`console-nav-link ${active ? 'is-active' : ''}`}><span className="console-nav-icon">{icon}</span><span>{link.label}</span>{active ? <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" /> : null}</Link>;
-          })}
-        </nav>
-        <div className="console-sidebar-bottom"><div className="flex items-center gap-2 rounded-xl bg-success-soft px-3 py-2.5"><span className="h-2 w-2 rounded-full bg-accent" /><span className="text-xs font-bold text-ink">Live systems</span><span className="ml-auto text-[10px] font-semibold text-ink-muted">SYNCED</span></div>
-          {reviewer ? <div className="mt-4 flex items-center gap-3 border-t border-line pt-4"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-brand text-xs font-bold uppercase text-ink-on-brand">{reviewer.label.slice(0, 1)}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-ink">{reviewer.label}</p><p className="text-[10px] font-medium uppercase tracking-wider text-ink-faint">{reviewer.admin ? 'Administrator' : 'Operations staff'}</p></div></div> : null}
-        </div>
-      </aside>
-      <header className="console-topbar">
-        <div><p className="text-xs font-semibold text-ink-faint">DrivX <span className="px-1">/</span> <span className="text-accent">{title}</span></p><h1 className="mt-1 text-xl font-extrabold tracking-tight text-ink">{title}</h1><p className="mt-0.5 text-xs text-ink-muted">{blurb}</p></div>
-        <div className="flex items-center gap-2"><div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-2 shadow-sm"><span className="h-2 w-2 animate-pulse rounded-full bg-accent" /><span className="text-xs font-semibold text-ink-muted">Live updates</span></div>{reviewer ? <button type="button" onClick={() => void consoleAuth().signOutUser()} className="rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink-muted shadow-sm hover:bg-surface-muted hover:text-ink">Sign out</button> : null}</div>
-      </header>
-    </>
-  );
+  // Navigation is shared across pages. The links prop remains for existing page callers.
+  void links;
+  return <>
+    <ConsoleNavigation admin={reviewer?.admin === true} label={reviewer?.label} />
+    <header className="console-topbar">
+      <div className="min-w-0"><p className="console-breadcrumb">Workspace <span>/</span> {title}</p>
+        <h1>{title}</h1><p className="console-subtitle">{blurb}</p></div>
+      {reviewer ? <button type="button" onClick={() => void consoleAuth().signOutUser()} className="console-signout">Sign out</button> : null}
+    </header>
+  </>;
 }
 
 /**

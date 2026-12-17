@@ -1,7 +1,7 @@
 import { onRequest } from 'firebase-functions/v2/https';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { authAdmin } from '../lib/admin';
-import { CALLABLE_OPTIONS, GEMINI_API_KEY } from '../lib/config';
+import { CALLABLE_OPTIONS, CASHFREE_APP_ID, CASHFREE_SECRET_KEY, GEMINI_API_KEY } from '../lib/config';
 import { callerFromVerifiedToken, requireAdminCaller, requireCustomerCaller, requireDriverCaller, requireDriverForNewWorkCaller, requireStaffCaller, requireVerifiedDriverCaller } from '../lib/guards';
 import { acceptDutyTermsForCaller } from './duty';
 import { publishCustomerLocationForCaller, publishDriverLocationForCaller, respondToAssignmentForCaller, setAvailabilityForCaller, startTripApproachForCaller } from './dispatch';
@@ -11,15 +11,75 @@ import { rateTripForCaller } from './ratings';
 import { resolvePlaceForCaller, reverseGeocodeForCaller, searchPlacesForCaller } from './places';
 import { claimDriverReferralCodeForCaller, claimReferralCodeForCaller, getRewardsForCaller, manageRewardsAdminForCaller, requestDriverRewardPayoutForCaller } from './rewards';
 import { createTripTrackingShareForCaller, readPublicTripTracking, trackingSharePage } from './tripTrackingShare';
-import { manageAdminAnnouncementsForCaller } from './adminAnnouncements';
+import { manageAdminAnnouncementsForCaller, generateAdminAnnouncementForCaller } from './adminAnnouncements';
+import { manageAdminCustomersForCaller } from './adminCustomers';
 import { askAppSupportForCaller } from './whatsappProcessor';
 import { replySupportTicketForCaller } from './supportTickets';
 import { getAdminDriverEarningsReportForCaller, getDriverEarningsSummaryForCaller } from './driverEarnings';
 import { getTripInvoiceArchiveForCaller, getTripInvoiceDownloadUrlForCaller } from '../lib/tripInvoices';
 import { requestAccountDeletionForCaller } from './accountDeletion';
+import { manageBusinessAccountForCaller, manageBusinessMemberForCaller, listBusinessAccountsForCaller, getMyBusinessAccountForCaller, getBusinessStatementForCaller } from './businessAccounts';
+import { releaseTripForBackupForCaller, adminReleaseTripForBackupForCaller, getBackupDispatchForCaller, saveBackupPolicyForCaller } from './backupDispatch';
+import { markTripStopReachedForCaller } from './tripStops';
+import { previewTripChangeForCaller, respondTripChangeForCaller, manageTripTemplateForCaller,
+  getTripTemplatesForCaller, getDriverDutyCalendarForCaller, suggestTripPickupTimesForCaller } from './tripChanges';
+import { submitTripConditionForCaller, getTripConditionForCaller, getTripConditionPhotoForCaller } from './tripCondition';
 import { getOperationsMonitorForCaller } from './adminOperations';
+import { getSignalFeedbackForCaller, listOperationsSignalsForCaller, reviewOperationsSignalForCaller } from './operationsSignals';
+import {
+  getServiceQualityForCaller, getDemandForecastForCaller, inspectFareForCaller, listFareReviewsForCaller,
+  saveFareReviewForCaller, getSystemHealthForCaller, runSystemHealthForCaller,
+} from './serviceInsights';
+import {
+  getBookingConversionForCaller, getDemandMapForCaller, getEarningGoalForCaller,
+  getPaymentRecoveryForCaller, refreshPaymentRecoveryForCaller, setEarningGoalForCaller,
+  trackBookingFunnelForCaller,
+} from './insights';
 
 const handlers = {
+  listOperationsSignals: (uid: string, claims: Record<string, unknown>) => listOperationsSignalsForCaller(callerFromVerifiedToken(uid, claims)),
+  getSignalFeedback: (uid: string, claims: Record<string, unknown>, data: unknown) => getSignalFeedbackForCaller(callerFromVerifiedToken(uid, claims), data),
+  reviewOperationsSignal: (uid: string, claims: Record<string, unknown>, data: unknown) => reviewOperationsSignalForCaller(callerFromVerifiedToken(uid, claims), data),
+  suggestTripPickupTimes: (uid: string, claims: Record<string, unknown>, data: unknown) => suggestTripPickupTimesForCaller(callerFromVerifiedToken(uid, claims), data),
+  previewTripChange: (uid: string, claims: Record<string, unknown>, data: unknown) => previewTripChangeForCaller(callerFromVerifiedToken(uid, claims), data),
+  respondTripChange: (uid: string, claims: Record<string, unknown>, data: unknown) => respondTripChangeForCaller(callerFromVerifiedToken(uid, claims), data),
+  manageTripTemplate: (uid: string, claims: Record<string, unknown>, data: unknown) => manageTripTemplateForCaller(callerFromVerifiedToken(uid, claims), data),
+  getTripTemplates: (uid: string, claims: Record<string, unknown>) => getTripTemplatesForCaller(callerFromVerifiedToken(uid, claims)),
+  getDriverDutyCalendar: (uid: string, claims: Record<string, unknown>) => getDriverDutyCalendarForCaller(callerFromVerifiedToken(uid, claims)),
+  markTripStopReached: (uid: string, claims: Record<string, unknown>, data: unknown) => markTripStopReachedForCaller(callerFromVerifiedToken(uid, claims), data),
+  submitTripCondition: (uid: string, claims: Record<string, unknown>, data: unknown) => submitTripConditionForCaller(callerFromVerifiedToken(uid, claims), data),
+  getTripCondition: (uid: string, claims: Record<string, unknown>, data: unknown) => getTripConditionForCaller(callerFromVerifiedToken(uid, claims), data),
+  getTripConditionPhoto: (uid: string, claims: Record<string, unknown>, data: unknown) => getTripConditionPhotoForCaller(callerFromVerifiedToken(uid, claims), data),
+  releaseTripForBackup: (uid: string, claims: Record<string, unknown>, data: unknown) => releaseTripForBackupForCaller(callerFromVerifiedToken(uid, claims), data),
+  adminReleaseTripForBackup: (uid: string, claims: Record<string, unknown>, data: unknown) => adminReleaseTripForBackupForCaller(callerFromVerifiedToken(uid, claims), data),
+  getBackupDispatch: (uid: string, claims: Record<string, unknown>) => getBackupDispatchForCaller(callerFromVerifiedToken(uid, claims)),
+  saveBackupPolicy: (uid: string, claims: Record<string, unknown>, data: unknown) => saveBackupPolicyForCaller(callerFromVerifiedToken(uid, claims), data),
+  manageBusinessAccount: (uid: string, claims: Record<string, unknown>, data: unknown) => manageBusinessAccountForCaller(callerFromVerifiedToken(uid, claims), data),
+  manageBusinessMember: (uid: string, claims: Record<string, unknown>, data: unknown) => manageBusinessMemberForCaller(callerFromVerifiedToken(uid, claims), data),
+  listBusinessAccounts: (uid: string, claims: Record<string, unknown>) => listBusinessAccountsForCaller(callerFromVerifiedToken(uid, claims)),
+  getMyBusinessAccount: (uid: string, claims: Record<string, unknown>) => getMyBusinessAccountForCaller(callerFromVerifiedToken(uid, claims)),
+  getBusinessStatement: (uid: string, claims: Record<string, unknown>, data: unknown) => getBusinessStatementForCaller(callerFromVerifiedToken(uid, claims), data),
+  getServiceQuality: (uid: string, claims: Record<string, unknown>) => getServiceQualityForCaller(callerFromVerifiedToken(uid, claims)),
+  getDemandForecast: (uid: string, claims: Record<string, unknown>) => getDemandForecastForCaller(callerFromVerifiedToken(uid, claims)),
+  inspectFare: (uid: string, claims: Record<string, unknown>, data: unknown) => inspectFareForCaller(callerFromVerifiedToken(uid, claims), data),
+  listFareReviews: (uid: string, claims: Record<string, unknown>) => listFareReviewsForCaller(callerFromVerifiedToken(uid, claims)),
+  saveFareReview: (uid: string, claims: Record<string, unknown>, data: unknown) => saveFareReviewForCaller(callerFromVerifiedToken(uid, claims), data),
+  getSystemHealth: (uid: string, claims: Record<string, unknown>) => getSystemHealthForCaller(callerFromVerifiedToken(uid, claims)),
+  runSystemHealth: (uid: string, claims: Record<string, unknown>) => runSystemHealthForCaller(callerFromVerifiedToken(uid, claims)),
+  trackBookingFunnel: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    trackBookingFunnelForCaller(requireCustomerCaller(callerFromVerifiedToken(uid, claims)), data),
+  getBookingConversion: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    getBookingConversionForCaller(requireStaffCaller(callerFromVerifiedToken(uid, claims)), data),
+  getDemandMap: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    getDemandMapForCaller(requireStaffCaller(callerFromVerifiedToken(uid, claims)), data),
+  getPaymentRecovery: async (uid: string, claims: Record<string, unknown>) =>
+    getPaymentRecoveryForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims))),
+  refreshPaymentRecovery: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    refreshPaymentRecoveryForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
+  getEarningGoal: async (uid: string, claims: Record<string, unknown>) =>
+    getEarningGoalForCaller(requireDriverCaller(callerFromVerifiedToken(uid, claims))),
+  setEarningGoal: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    setEarningGoalForCaller(requireDriverCaller(callerFromVerifiedToken(uid, claims)), data),
   acceptDutyTerms: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     acceptDutyTermsForCaller(callerFromVerifiedToken(uid, claims), data),
   setAvailability: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
@@ -60,6 +120,10 @@ const handlers = {
     claimDriverReferralCodeForCaller(callerFromVerifiedToken(uid, claims), data),
   manageRewardsAdmin: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     manageRewardsAdminForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
+  manageAdminCustomers: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    manageAdminCustomersForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
+  generateAdminAnnouncement: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    generateAdminAnnouncementForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
   manageAdminAnnouncements: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     manageAdminAnnouncementsForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
   askAppSupport: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
@@ -85,15 +149,17 @@ const handlers = {
 };
 
 const customerActions = new Set([
+  'getMyBusinessAccount',
+  'trackBookingFunnel',
   'cancelBooking', 'previewCoupon', 'tripCodes', 'publishCustomerLocation', 'rateTrip',
   'searchPlaces', 'resolvePlace', 'reverseGeocode', 'claimReferralCode',
 ]);
-const driverActions = new Set(['claimDriverReferralCode', 'requestDriverRewardPayout', 'getDriverEarningsSummary']);
-const adminActions = new Set(['manageRewardsAdmin', 'manageAdminAnnouncements', 'getAdminDriverEarningsReport']);
-const staffActions = new Set(['getOperationsMonitor']);
+const driverActions = new Set(['markTripStopReached','submitTripCondition', 'releaseTripForBackup', 'claimDriverReferralCode', 'requestDriverRewardPayout', 'getDriverEarningsSummary', 'getEarningGoal', 'setEarningGoal']);
+const adminActions = new Set(['reviewOperationsSignal', 'manageAdminCustomers', 'generateAdminAnnouncement', 'adminReleaseTripForBackup', 'getBackupDispatch', 'saveBackupPolicy', 'manageBusinessAccount', 'manageBusinessMember', 'listBusinessAccounts', 'getBusinessStatement', 'saveFareReview', 'runSystemHealth', 'manageRewardsAdmin', 'manageAdminAnnouncements', 'getAdminDriverEarningsReport', 'getPaymentRecovery', 'refreshPaymentRecovery']);
+const staffActions = new Set(['listOperationsSignals', 'getSignalFeedback', 'getServiceQuality', 'getDemandForecast', 'inspectFare', 'listFareReviews', 'getSystemHealth', 'getOperationsMonitor', 'getBookingConversion', 'getDemandMap']);
 // Device-token operations need a valid Firebase identity but are available to
 // both customer and driver accounts. Helpers scope writes to that token's uid.
-const selfServiceActions = new Set(['registerDeviceToken', 'unregisterDeviceToken', 'createTripTrackingShare', 'getTripInvoiceDownloadUrl', 'getTripInvoiceArchive', 'askAppSupport', 'replySupportTicket', 'requestAccountDeletion']);
+const selfServiceActions = new Set(['suggestTripPickupTimes', 'previewTripChange', 'respondTripChange', 'manageTripTemplate', 'getTripTemplates', 'getDriverDutyCalendar', 'getTripCondition', 'getTripConditionPhoto', 'registerDeviceToken', 'unregisterDeviceToken', 'createTripTrackingShare', 'getTripInvoiceDownloadUrl', 'getTripInvoiceArchive', 'askAppSupport', 'replySupportTicket', 'requestAccountDeletion']);
 
 const httpStatus: Record<string, number> = {
   'invalid-argument': 400,
@@ -122,7 +188,7 @@ export const driverGateway = onRequest(
     timeoutSeconds: CALLABLE_OPTIONS.timeoutSeconds,
     cors: CALLABLE_OPTIONS.cors,
     invoker: 'public',
-    secrets: [GEMINI_API_KEY],
+    secrets: [GEMINI_API_KEY, CASHFREE_APP_ID, CASHFREE_SECRET_KEY],
   },
   async (request, response) => {
     // The public share page and its narrowly scoped location poll use an

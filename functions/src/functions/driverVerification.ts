@@ -64,6 +64,8 @@ export const setDriverVerification = onCall({ ...CALLABLE_OPTIONS, cpu: 'gcf_gen
   const profileRef = db().collection('driverProfiles').doc(data.driverUid);
   const profile = await readDoc(profileRef.path);
   if (!profile) throw notFound('No driver profile found for that account.');
+  const target = await authAdmin().getUser(data.driverUid);
+  if (target.disabled) throw failedPrecondition('This driver account is disabled or being deleted.');
 
   let outstanding: Awaited<ReturnType<typeof outstandingDues>> = [];
   if (data.decision === 'approved') {
@@ -111,6 +113,14 @@ export const setDriverVerification = onCall({ ...CALLABLE_OPTIONS, cpu: 'gcf_gen
   const driverId = data.decision === 'approved' ? (existingDriverId ?? await mintDriverId()) : existingDriverId;
 
   await db().runTransaction(async (tx) => {
+    const [currentProfile, deletionJob, account] = await Promise.all([
+      tx.get(profileRef), tx.get(db().doc(`accountDeletionJobs/${data.driverUid}`)), tx.get(db().doc(`users/${data.driverUid}`)),
+    ]);
+    if (!currentProfile.exists || deletionJob.exists ||
+      ['suspended', 'deletion_requested', 'deleted'].includes(String(account.get('accountStatus'))) ||
+      currentProfile.get('accountStatus') === 'suspended') {
+      throw failedPrecondition('This driver account is unavailable for review.');
+    }
     for (const snap of docSnaps.docs) {
       tx.update(snap.ref, {
         status: nextStatus,
@@ -120,7 +130,7 @@ export const setDriverVerification = onCall({ ...CALLABLE_OPTIONS, cpu: 'gcf_gen
       });
     }
 
-    tx.set(
+    tx.update(
       profileRef,
       {
         verificationStatus: nextStatus,
@@ -133,11 +143,9 @@ export const setDriverVerification = onCall({ ...CALLABLE_OPTIONS, cpu: 'gcf_gen
         availabilityState: data.decision === 'approved' ? profile.availabilityState : 'offline',
         updatedAtMs: serverTimestamp(),
       },
-      { merge: true },
     );
   });
 
-  const target = await authAdmin().getUser(data.driverUid);
   const heldRoles = Array.isArray(target.customClaims?.roles)
     ? (target.customClaims.roles as UserRole[])
     : [];

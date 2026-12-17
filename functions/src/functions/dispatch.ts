@@ -227,6 +227,9 @@ export async function respondToAssignmentForCaller(caller: Caller, raw: unknown)
       if (currentProfile.availabilityState !== 'online') {
         throw failedPrecondition('Go online again before accepting this trip.');
       }
+      if (currentBooking.backupDispatchLocked === true || !['requested', 'searching_driver'].includes(String(currentBooking.status))) {
+        throw failedPrecondition('This booking is no longer open for an offer. Refresh Duty.');
+      }
       if (currentBooking.assignedDriverUid != null) {
         throw failedPrecondition('Another driver has already taken this trip, so it is no longer yours to accept.');
       }
@@ -442,7 +445,11 @@ async function refreshDriverEta(booking: Record<string, unknown>, bookingId: str
   if (!destination) return;
   // Request a traffic-aware route for the current departure, rather than the
   // no-traffic estimate used for an immediate fare quote.
-  const route = await measureRoute(origin, destination, now + 150_000);
+  const reached = Array.isArray(booking.stopReachedAtMs) ? booking.stopReachedAtMs.length : 0;
+  const stops = targetKind === 'destination' && Array.isArray(booking.stops)
+    ? booking.stops.slice(reached).map(geoPointFromPlace).filter((p): p is { lat: number; lng: number } => p !== null)
+    : [];
+  const route = await measureRoute(origin, destination, now + 150_000, stops);
   if (route.durationSeconds === null) return;
   const eta = {
     minutes: Math.max(0, Math.ceil(route.durationSeconds / 60)),
@@ -788,7 +795,7 @@ export const manualAssign = onCall(CALLABLE_OPTIONS, async (request) => {
   if (!profileSnap.exists) throw notFound('No driver profile with that id.');
   const booking = bookingSnap.data() ?? {};
   const profile = profileSnap.data() ?? {};
-  if (booking.status !== 'requested' && booking.status !== 'searching_driver') {
+  if (booking.backupDispatchLocked === true || (booking.status !== 'requested' && booking.status !== 'searching_driver')) {
     throw failedPrecondition('Only bookings waiting for a driver can be assigned.');
   }
   if (booking.assignedDriverUid != null) throw failedPrecondition('This booking already has a driver.');
@@ -832,7 +839,7 @@ export const manualAssign = onCall(CALLABLE_OPTIONS, async (request) => {
           transaction.get(db().doc(`${COLLECTIONS.users}/${customerUid}`)),
         ])
       : [null, null];
-    if ((currentBooking.status !== 'requested' && currentBooking.status !== 'searching_driver') || currentBooking.assignedDriverUid != null) {
+    if (currentBooking.backupDispatchLocked === true || (currentBooking.status !== 'requested' && currentBooking.status !== 'searching_driver') || currentBooking.assignedDriverUid != null) {
       throw failedPrecondition('This booking was changed by another dispatch action. Refresh and try again.');
     }
     if (currentProfile.accountStatus === 'suspended' || currentProfile.verificationStatus !== 'approved' || currentProfile.availabilityState !== 'online') {

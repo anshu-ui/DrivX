@@ -1,3 +1,4 @@
+import { readBusinessSettlement } from './businessAccounts';
 import { onCall } from 'firebase-functions/v2/https';
 import { z } from 'zod';
 import { DRIVER_ON_DUTY_STATUSES, isActiveTrip, isCancellable, RTDB_PATHS, type BookingStatus } from '@drivx/domain';
@@ -193,12 +194,13 @@ export const resetDriverOnboarding = onCall({
   if (!profileSnap.exists) throw notFound('Driver profile not found.');
 
   const [bookings, dues, onboardingDue, documents] = await Promise.all([
-    db().collection('bookings').where('assignedDriverUid', '==', input.driverUid).limit(100).get(),
+    db().collection('bookings').where('assignedDriverUid', '==', input.driverUid)
+      .where('status', 'in', [...DRIVER_ON_DUTY_STATUSES]).limit(1).get(),
     profileRef.collection('dues').get(),
     profileRef.collection('dues').doc('onboarding_fee').get(),
     profileRef.collection('documents').get(),
   ]);
-  const active = bookings.docs.find((row) => isActiveTrip(String(row.get('status') ?? '') as BookingStatus));
+  const active = bookings.docs[0];
   if (active) throw failedPrecondition(`Finish active booking ${String(active.get('reference') ?? active.id)} before resetting this driver.`);
   const unpaidCommission = dues.docs.find((row) => row.get('kind') === 'commission' && row.get('status') === 'unpaid');
   if (unpaidCommission) throw failedPrecondition('Clear this driver’s trip remittances before resetting onboarding.');
@@ -208,8 +210,12 @@ export const resetDriverOnboarding = onCall({
   const filePaths = documents.docs
     .flatMap((row) => [row.get('storagePath'), row.get('backStoragePath')])
     .filter((path): path is string => typeof path === 'string' && path.length > 0);
+  if (filePaths.some((path) => !path.startsWith(`drivers/${input.driverUid}/`) && !path.startsWith(`avatars/${input.driverUid}/`))) {
+    throw failedPrecondition('A document has an unexpected storage path. Review it before resetting onboarding.');
+  }
   await Promise.all(filePaths.map((path) => bucket().file(path).delete({ ignoreNotFound: true })));
   await bucket().deleteFiles({ prefix: `avatars/${input.driverUid}/` });
+  await bucket().deleteFiles({ prefix: `drivers/${input.driverUid}/` });
   await db().recursiveDelete(profileRef.collection('documents'));
   const oldZone = typeof profileSnap.get('zoneId') === 'string' ? profileSnap.get('zoneId') as string : null;
   await profileRef.set({
@@ -321,7 +327,10 @@ export const adminManageBooking = onCall(CALLABLE_OPTIONS, async (request) => {
       const live = await tx.get(ref);
       const latest = live.data() ?? {};
       if (!isCancellable(String(latest.status ?? '') as BookingStatus)) throw failedPrecondition('Booking state changed; reload and review before cancelling.');
+      const settlement = await readBusinessSettlement(tx, latest, 0);
+      if (settlement) settlement.apply();
       tx.update(ref, {
+        ...(settlement ? { businessReservation: settlement.reservation } : {}),
         status: 'cancelled',
         cancellation: { by: 'admin', reasonCode: 'other', reasonText: input.reason, atMs: serverTimestamp(), feePaise: 0, refundEligible: false },
         updatedAtMs: serverTimestamp(), stateVersion: Number(latest.stateVersion ?? 0) + 1,

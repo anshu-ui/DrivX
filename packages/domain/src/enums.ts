@@ -181,6 +181,8 @@ export const TRIP_EVENT_TYPES = [
   'trip_started',
   'odometer_recorded',
   'destination_detected',
+  'stop_reached',
+  'trip_change_confirmed',
   'trip_completed',
   'completion_forced_manually',
   'booking_cancelled',
