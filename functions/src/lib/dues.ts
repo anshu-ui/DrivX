@@ -122,10 +122,8 @@ async function createDue(due: NewDriverDue): Promise<boolean> {
   return true;
 }
 
-/** New applicants pay the Admin-configured onboarding fee (₹500 + 5% GST by default). */
-export async function ensureOnboardingDue(driverUid: string): Promise<boolean> {
-  const feeConfig = await db().doc(`${COLLECTIONS.appConfig}/onboardingFee`).get();
-  const config = feeConfig.data() ?? {};
+/** Resolve the current Admin fee, including its tax, in whole paise. */
+export function onboardingFeeAmounts(config: Record<string, unknown>) {
   const basePaise = typeof config.basePaise === 'number' && Number.isSafeInteger(config.basePaise) && config.basePaise >= 0
     ? config.basePaise
     : ONBOARDING_FEE.basePaise;
@@ -133,6 +131,13 @@ export async function ensureOnboardingDue(driverUid: string): Promise<boolean> {
     ? config.gstRate
     : ONBOARDING_FEE.gstRate;
   const gstPaise = Math.round(basePaise * gstRate);
+  return { basePaise, gstRate, gstPaise, totalPaise: basePaise + gstPaise };
+}
+
+/** New applicants pay the Admin-configured onboarding fee (₹500 + 5% GST by default). */
+export async function ensureOnboardingDue(driverUid: string): Promise<boolean> {
+  const feeConfig = await db().doc(`${COLLECTIONS.appConfig}/onboardingFee`).get();
+  const { basePaise, gstRate, gstPaise } = onboardingFeeAmounts(feeConfig.data() ?? {});
   const due = {
     driverUid,
     dueId: ONBOARDING_FEE.dueId,
@@ -159,8 +164,15 @@ export async function ensureOnboardingDue(driverUid: string): Promise<boolean> {
     const row = existing.data() ?? {};
     // Refresh an unpaid row before checkout only if no gateway order is open.
     // Once an order exists its amount is a payment snapshot and must not move.
-    if (row.status === 'unpaid' && !row.providerOrderId && Number(row.totalPaise) !== due.totalPaise) {
-      await dueRef.update({ basePaise, gstRate, gstPaise, totalPaise: due.totalPaise, updatedAtMs: serverTimestamp() });
+    if (row.status === 'unpaid' && !row.providerOrderId &&
+      (Number(row.basePaise) !== basePaise || Number(row.gstRate) !== gstRate ||
+        Number(row.gstPaise) !== gstPaise || Number(row.totalPaise) !== due.totalPaise)) {
+      await db().runTransaction(async (tx) => {
+        const [latest, latestConfig] = await Promise.all([tx.get(dueRef), tx.get(feeConfig.ref)]);
+        if (latest.exists && latest.get('status') === 'unpaid' && !latest.get('providerOrderId')) {
+          tx.update(dueRef, { ...onboardingFeeAmounts(latestConfig.data() ?? {}), updatedAtMs: serverTimestamp() });
+        }
+      });
     }
     return false;
   }

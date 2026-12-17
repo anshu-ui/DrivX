@@ -80,7 +80,7 @@ function asOrder(raw: Record<string, unknown>, orderId: string): CashfreeOrder {
 
 async function call(
   credentials: CashfreeCredentials,
-  method: 'POST' | 'GET',
+  method: 'POST' | 'GET' | 'PATCH',
   path: string,
   body?: Record<string, unknown>,
 ): Promise<{ status: number; json: Record<string, unknown> | null; text: string }> {
@@ -164,6 +164,20 @@ export async function fetchCashfreeOrder(
   if (status === 404) return null;
   if (status !== 200 || !json) {
     throw new Error(`Cashfree order read failed (${status}): ${text.slice(0, 200)}`);
+  }
+  return asOrder(json, orderId);
+}
+
+/** Request termination. The caller must verify the final order status before repricing. */
+export async function terminateCashfreeOrder(
+  credentials: CashfreeCredentials,
+  orderId: string,
+): Promise<CashfreeOrder> {
+  const { status, json, text } = await call(credentials, 'PATCH', `/orders/${encodeURIComponent(orderId)}`, {
+    order_status: 'TERMINATE',
+  });
+  if (status !== 200 || !json) {
+    throw new Error(`Cashfree order termination failed (${status}): ${text.slice(0, 200)}`);
   }
   return asOrder(json, orderId);
 }

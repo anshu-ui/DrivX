@@ -8,6 +8,8 @@ import { CALLABLE_OPTIONS, CASHFREE_APP_ID, CASHFREE_SECRET_KEY, PROJECT_ID, PUB
 import { db, readDoc, serverTimestamp, writeAuditLog } from '../lib/admin';
 import { queueDriverApplicationIfReady } from './driverReview';
 import { ensureOnboardingDue } from '../lib/dues';
+import { releaseOnboardingOrder } from '../lib/onboardingFeeReset';
+import { reconcileDriverDues } from '../lib/reconcileDriverDues';
 import {
   cashfreeCredentials,
   cashfreeOrderIdFor,
@@ -16,6 +18,7 @@ import {
   fetchCashfreeOrder,
   fetchCashfreeOrderPayments,
   verifyCashfreeWebhook,
+  type CashfreeCredentials,
   type CashfreePayment,
 } from '../lib/cashfree';
 
@@ -46,6 +49,23 @@ function nationalPhone(e164: string | null | undefined): string | null {
   return digits.length === 10 ? digits : null;
 }
 
+/** Retain an alert if a released order ever reports a late successful payment. */
+async function handleReleasedOrder(credentials: CashfreeCredentials, orderId: string): Promise<boolean> {
+  const history = await db().doc(`driverPaymentOrderHistory/${orderId}`).get();
+  if (!history.exists) return false;
+  const order = await fetchCashfreeOrder(credentials, orderId);
+  if (!order || order.orderId !== orderId) throw new Error('Released order could not be verified.');
+  if (order.orderStatus === 'PAID') {
+    await db().doc(`paymentReconciliationAlerts/${orderId}`).set({
+      orderId, driverUid: history.get('driverUid'), dueId: history.get('dueId'),
+      originalAmountPaise: history.get('amountPaise'), gatewayAmountPaise: order.amountPaise,
+      reason: 'released_order_paid', status: 'needs_review', updatedAtMs: serverTimestamp(),
+    }, { merge: true });
+    console.error(JSON.stringify({ level: 'error', fn: 'paymentWebhook', outcome: 'released_order_paid', orderId }));
+  }
+  return true;
+}
+
 
 
 export const createPaymentOrder = onCall(
@@ -66,7 +86,7 @@ export const createPaymentOrder = onCall(
   if (input.dueId === 'onboarding_fee') await ensureOnboardingDue(caller.uid);
 
   const path = driverDuePath(caller.uid, input.dueId);
-  const due = await readDoc(path);
+  let due = await readDoc(path);
   if (!due) {
     throw notFound('You have no charge with that id, so there is nothing to pay.');
   }
@@ -78,7 +98,7 @@ export const createPaymentOrder = onCall(
     );
   }
 
-  const amountPaise = Number(due.totalPaise ?? 0);
+  let amountPaise = Number(due.totalPaise ?? 0);
   if (!Number.isInteger(amountPaise) || amountPaise <= 0) {
     throw failedPrecondition(
       `This charge has no amount we can bill (${due.totalPaise}), so the gateway was not asked for anything.`,
@@ -103,7 +123,48 @@ export const createPaymentOrder = onCall(
     );
   }
 
+  if (input.dueId === 'onboarding_fee' && typeof due.providerOrderId === 'string' && due.providerOrderId) {
+    const existingId = due.providerOrderId;
+    let existingOrder;
+    try { existingOrder = await fetchCashfreeOrder(credentials, existingId); }
+    catch { throw failedPrecondition('The existing checkout could not be verified. Try again.'); }
+    if (existingOrder && (existingOrder.orderId !== existingId || existingOrder.amountPaise !== amountPaise)) {
+      throw failedPrecondition('The existing checkout amount could not be verified.');
+    }
+    if (existingOrder?.orderStatus === 'PAID') {
+      await reconcileDriverDues(caller.uid, input.dueId);
+      throw failedPrecondition('The onboarding payment is already confirmed.');
+    }
+    if (existingOrder?.orderStatus === 'ACTIVE' && existingOrder.paymentSessionId) {
+      return {
+        dueId: input.dueId, orderId: existingId, paymentSessionId: existingOrder.paymentSessionId,
+        amountPaise, orderStatus: existingOrder.orderStatus, environment: credentials.environment,
+      };
+    }
+    await releaseOnboardingOrder(caller.uid, existingId, existingOrder?.orderStatus ?? 'NOT_CREATED');
+    due = await readDoc(path);
+    if (!due || due.status !== 'unpaid') throw failedPrecondition('The onboarding payment changed. Refresh and try again.');
+    amountPaise = Number(due.totalPaise ?? 0);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw failedPrecondition('The onboarding fee is invalid.');
+  }
+
   const orderId = cashfreeOrderIdFor(caller.uid, input.dueId);
+  if (input.dueId === 'onboarding_fee') {
+    // Reserve the order before contacting Cashfree. Reset and simultaneous
+    // checkout requests must see this reservation before changing the amount.
+    await db().runTransaction(async (tx) => {
+      const ref = db().doc(path);
+      const latest = await tx.get(ref);
+      if (!latest.exists || latest.get('status') !== 'unpaid' || latest.get('providerOrderId') ||
+        Number(latest.get('totalPaise')) !== amountPaise) {
+        throw failedPrecondition('The onboarding fee or checkout changed. Refresh and try again.');
+      }
+      tx.update(ref, {
+        provider: 'cashfree', providerOrderId: orderId, providerOrderStatus: 'CREATING',
+        providerAmountPaise: amountPaise, orderPlacedAtMs: Date.now(), updatedAtMs: serverTimestamp(),
+      });
+    });
+  }
   const order = await createCashfreeOrder(credentials, {
     orderId,
     amountPaise,
@@ -115,8 +176,11 @@ export const createPaymentOrder = onCall(
     returnUrl: `${PUBLIC_ORIGIN}/driver/documents?order_id={order_id}`,
     notifyUrl: `https://${REGION}-${PROJECT_ID}.cloudfunctions.net/paymentWebhook`,
   });
+  if (input.dueId === 'onboarding_fee' && (order.orderId !== orderId || order.amountPaise !== amountPaise)) {
+    throw failedPrecondition('The new checkout amount could not be verified.');
+  }
 
-  await db().doc(path).update({
+  const orderUpdate = {
     provider: 'cashfree',
     providerOrderId: order.orderId,
     providerCfOrderId: order.cfOrderId,
@@ -125,7 +189,20 @@ export const createPaymentOrder = onCall(
     paymentSessionId: order.paymentSessionId,
     orderPlacedAtMs: serverTimestamp(),
     updatedAtMs: serverTimestamp(),
-  });
+  };
+  if (input.dueId === 'onboarding_fee') {
+    await db().runTransaction(async (tx) => {
+      const ref = db().doc(path);
+      const latest = await tx.get(ref);
+      if (!latest.exists || latest.get('status') !== 'unpaid' || latest.get('providerOrderId') !== orderId ||
+        !['CREATING', 'ACTIVE'].includes(String(latest.get('providerOrderStatus')))) {
+        throw failedPrecondition('The onboarding checkout changed. Refresh and try again.');
+      }
+      tx.update(ref, orderUpdate);
+    });
+  } else {
+    await db().doc(path).update(orderUpdate);
+  }
 
   console.log(
     JSON.stringify({
@@ -226,6 +303,15 @@ export const paymentWebhook = onRequest(
     .get();
   const dueDoc = match.empty ? null : match.docs[0];
   if (!dueDoc) {
+    try {
+      if (await handleReleasedOrder(credentials, orderId)) {
+        res.status(200).type('json').send({ settled: 'released_order_recorded' });
+        return;
+      }
+    } catch {
+      res.status(502).type('json').send({ error: 'released_order_read_failed' });
+      return;
+    }
     console.warn(
       JSON.stringify({ level: 'warn', fn: 'paymentWebhook', outcome: 'unknown_order', orderId, event }),
     );
@@ -264,7 +350,27 @@ export const paymentWebhook = onRequest(
     return;
   }
 
-  await dueDoc.ref.update({ providerOrderStatus: order.orderStatus, updatedAtMs: serverTimestamp() });
+  const stillAttached = await db().runTransaction(async (tx) => {
+    const latest = await tx.get(dueDoc.ref);
+    if (!latest.exists || latest.get('providerOrderId') !== orderId) return false;
+    if (latest.get('status') !== 'paid') {
+      tx.update(dueDoc.ref, { providerOrderStatus: order.orderStatus, updatedAtMs: serverTimestamp() });
+    }
+    return true;
+  });
+  if (!stillAttached) {
+    try {
+      if (await handleReleasedOrder(credentials, orderId)) {
+        res.status(200).type('json').send({ settled: 'released_order_recorded' });
+        return;
+      }
+    } catch {
+      res.status(502).type('json').send({ error: 'released_order_read_failed' });
+      return;
+    }
+    res.status(409).type('json').send({ error: 'order_changed' });
+    return;
+  }
 
   if (order.orderStatus !== 'PAID') {
     const paymentPayload = (data.payment ?? {}) as Record<string, unknown>;
@@ -377,6 +483,10 @@ export const paymentWebhook = onRequest(
     return;
   }
   if (settlement !== 'settled') {
+    if (settlement === 'order_changed' && await handleReleasedOrder(credentials, orderId)) {
+      res.status(200).type('json').send({ settled: 'released_order_recorded' });
+      return;
+    }
     const outcome = settlement === 'amount_mismatch' ? 'amount_mismatch' : 'order_changed';
     console.error(
       JSON.stringify({

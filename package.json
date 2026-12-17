@@ -25,6 +25,7 @@
     "verify:customer-paths": "node scripts/verify-customer-paths.mjs",
     "verify:places": "node scripts/verify-places.mjs",
     "verify:driver-onboarding": "node scripts/verify-driver-onboarding.mjs",
+    "verify:onboarding-fee": "node scripts/verify-onboarding-fee.mjs",
     "verify:driver-dues": "node scripts/verify-driver-dues.mjs",
     "verify:trip-loop": "node scripts/verify-trip-loop.mjs",
     "verify:trip-invoices": "node scripts/verify-trip-invoices.mjs",

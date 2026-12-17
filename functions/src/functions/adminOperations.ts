@@ -2,9 +2,10 @@ import { onCall } from 'firebase-functions/v2/https';
 import { z } from 'zod';
 import { DRIVER_ON_DUTY_STATUSES, isActiveTrip, isCancellable, RTDB_PATHS, type BookingStatus } from '@drivx/domain';
 import { authAdmin, bucket, db, epochMs, rtdb, serverTimestamp, writeAuditLog } from '../lib/admin';
-import { CALLABLE_OPTIONS } from '../lib/config';
+import { CALLABLE_OPTIONS, CASHFREE_APP_ID, CASHFREE_SECRET_KEY } from '../lib/config';
 import { failedPrecondition, notFound, parseInput } from '../lib/errors';
 import { requireAdmin, requireStaffCaller, type Caller } from '../lib/guards';
+import { prepareOnboardingFeeForReset } from '../lib/onboardingFeeReset';
 
 const reason = z.string().trim().min(8).max(400);
 
@@ -181,7 +182,10 @@ export async function getOperationsMonitorForCaller(caller: Caller): Promise<Dat
  * again, paid money remains auditable, and private submitted paperwork is
  * removed so the driver can upload a fresh set.
  */
-export const resetDriverOnboarding = onCall(CALLABLE_OPTIONS, async (request) => {
+export const resetDriverOnboarding = onCall({
+  ...CALLABLE_OPTIONS,
+  secrets: [CASHFREE_APP_ID, CASHFREE_SECRET_KEY],
+}, async (request) => {
   const actor = requireAdmin(request);
   const input = parseInput(z.object({ driverUid: z.string().min(1).max(128), reason }), request.data);
   const profileRef = db().doc(`driverProfiles/${input.driverUid}`);
@@ -198,10 +202,8 @@ export const resetDriverOnboarding = onCall(CALLABLE_OPTIONS, async (request) =>
   if (active) throw failedPrecondition(`Finish active booking ${String(active.get('reference') ?? active.id)} before resetting this driver.`);
   const unpaidCommission = dues.docs.find((row) => row.get('kind') === 'commission' && row.get('status') === 'unpaid');
   if (unpaidCommission) throw failedPrecondition('Clear this driver’s trip remittances before resetting onboarding.');
-  const fee = onboardingDue.data() ?? {};
-  if (onboardingDue.exists && fee.status === 'unpaid' && fee.providerOrderId) {
-    throw failedPrecondition('A Cashfree onboarding order is still attached to this fee. Let its webhook settle or expire before resetting.');
-  }
+  await prepareOnboardingFeeForReset(input.driverUid);
+  const fee = (await onboardingDue.ref.get()).data() ?? {};
 
   const filePaths = documents.docs
     .flatMap((row) => [row.get('storagePath'), row.get('backStoragePath')])
