@@ -36,7 +36,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:rules": "npm --workspace @drivx/rules-tests test",
-    "lint": "npm run lint --workspaces --if-present"
+    "lint": "npm run lint --workspaces --if-present",
+    "verify:pdf-text": "node scripts/verify-pdf-text.mjs"
   },
   "devDependencies": {
     "expo-router": "~58.0.25",

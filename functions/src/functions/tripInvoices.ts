@@ -8,6 +8,12 @@ const options = {
   document: 'bookings/{bookingId}',
   secrets: [RESEND_API_KEY, RESEND_FROM_EMAIL, WHATSAPP_ACCESS_TOKEN],
   retry: true,
+  // Bound background scaling to protect the regional Cloud Run CPU quota.
+  cpu: 'gcf_gen1' as const,
+  memory: '256MiB' as const,
+  concurrency: 1,
+  maxInstances: 2,
+  timeoutSeconds: 120,
 };
 
 /** Delivers immutable customer and driver PDFs on the first completed transition. */

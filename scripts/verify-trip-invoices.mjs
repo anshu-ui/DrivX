@@ -27,6 +27,7 @@ process.env.WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME = 'DISABLED';
 const resendRequests = [];
 const whatsappRequests = [];
 const uploadedWhatsAppPdfs = new Map();
+let rejectNextWhatsAppTemplate = false;
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = String(input);
@@ -54,6 +55,10 @@ globalThis.fetch = async (input, init) => {
   }
   if (url.startsWith('https://graph.facebook.com/v27.0/19999999999/messages')) {
     const payload = JSON.parse(String(init?.body ?? '{}'));
+    if (rejectNextWhatsAppTemplate && payload.type === 'template') {
+      rejectNextWhatsAppTemplate = false;
+      return new Response(JSON.stringify({ error: { code: 132001 } }), { status: 404 });
+    }
     whatsappRequests.push(payload);
     return new Response(JSON.stringify({ messages: [{ id: `local-whatsapp-${whatsappRequests.length}` }] }), {
       status: 200,
@@ -69,8 +74,10 @@ const {
   sendTripCompletionInvoices,
   getTripInvoiceDownloadUrlForCaller,
   getTripInvoiceArchiveForCaller,
+  retryWhatsAppTripInvoiceDeliveries,
 } = await import('../functions/lib/lib/tripInvoices.js');
 const { sendWhatsAppTripUpdate, retryWhatsAppTripUpdates } = await import('../functions/lib/lib/whatsappTripUpdates.js');
+const { buildCustomerAssignmentPdf, buildDriverAssignmentPdf } = await import('../functions/lib/lib/bookingAssignmentEmail.js');
 const { getFirestore } = await import('firebase-admin/firestore');
 const { getStorage } = await import('firebase-admin/storage');
 const db = getFirestore(app);
@@ -202,6 +209,8 @@ try {
     const stored = await bucket.file(invoice[side].storagePath).download();
     const pdf = stored[0];
     assert.ok(pdf.subarray(0, 8).toString('ascii').startsWith('%PDF-1.4'), `${side} PDF has a valid PDF header`);
+    const email = resendRequests.find((message) => message.tags?.some((tag) => tag.value === `trip-invoice-${side}`));
+    assert.ok(Buffer.from(email.attachments[0].content, 'base64').equals(pdf), `${side} email contains the archived PDF`);
     const whatsAppRecipient = side === 'customer' ? '919999900001' : '919999900002';
     const whatsAppInvoice = whatsappRequests.find((message) => message.to === whatsAppRecipient);
     const whatsAppMediaId = whatsAppInvoice?.template?.components
@@ -229,6 +238,18 @@ try {
   assert.equal(second.data().customerInvoiceNumber, invoice.customerInvoiceNumber, 'retry reuses invoice numbers');
   assert.equal(resendRequests.length, 2, 'retry does not send duplicate emails');
   assert.equal(whatsappRequests.length, 2, 'retry does not send duplicate WhatsApp invoices');
+
+  // Simulate an older immutable archive whose rendering differs from today's.
+  // A delivery retry must attach those archived bytes, even after a renderer change.
+  const archivedFile = bucket.file(invoice.customer.storagePath);
+  const [originalArchive] = await archivedFile.download();
+  const olderArchive = Buffer.concat([originalArchive, Buffer.from('\n% archived rendering\n')]);
+  await archivedFile.save(olderArchive, { resumable: false, metadata: { contentType: 'application/pdf' } });
+  const customerDeliveryId = createHash('sha256').update(`trip-invoice:${bookingId}:customer`).digest('hex');
+  await db.doc(`emailDeliveryEvents/${customerDeliveryId}`).set({ status: 'failed' }, { merge: true });
+  await sendTripCompletionInvoices(bookingId, booking);
+  assert.equal(resendRequests.length, 3, 'only the failed email is retried');
+  assert.ok(Buffer.from(resendRequests[2].attachments[0].content, 'base64').equals(olderArchive), 'retry sends the immutable archived PDF');
 
   const tripBooking = { ...booking, status: 'driver_en_route', reference: 'DRX-WA-RETRY', whatsappUpdatesOptIn: true };
   await db.doc(`bookings/${bookingId}`).set(tripBooking, { merge: true });
@@ -263,6 +284,18 @@ try {
   assert.equal((await db.doc(`whatsappTripUpdateEvents/${optedOutId}`).get()).get('status'), 'skipped_no_whatsapp_opt_in');
   assert.equal(whatsappRequests.length, 3, 'WhatsApp is not sent if the customer has not opted in');
 
+  const driverWhatsAppId = createHash('sha256').update(`trip-invoice-whatsapp:${bookingId}:driver`).digest('hex');
+  const driverWhatsAppRef = db.doc(`whatsappTripInvoiceDeliveryEvents/${driverWhatsAppId}`);
+  await driverWhatsAppRef.set({ status: 'failed', retryAfterMs: 0 }, { merge: true });
+  rejectNextWhatsAppTemplate = true;
+  await sendTripCompletionInvoices(bookingId, booking);
+  const waitingInvoice = await driverWhatsAppRef.get();
+  assert.equal(waitingInvoice.get('status'), 'awaiting_approved_template', 'Meta 132001 waits for approval');
+  assert.ok(waitingInvoice.get('retryAfterMs') > Date.now(), 'template failures are backed off');
+  await driverWhatsAppRef.set({ retryAfterMs: 0 }, { merge: true });
+  await retryWhatsAppTripInvoiceDeliveries();
+  assert.equal((await driverWhatsAppRef.get()).get('status'), 'sent', 'an approved template can be retried');
+
   const archive = await getTripInvoiceArchiveForCaller(
     { uid: 'invoice-admin', claims: { admin: true, ops: false } },
     { side: 'customer', bookingIds: [bookingId] },
@@ -270,6 +303,52 @@ try {
   const zip = Buffer.from(archive.zipBase64, 'base64');
   assert.equal(zip.readUInt32LE(0), 0x04034b50, 'admin archive is a ZIP file');
   assert.ok(zip.includes(Buffer.from('DRX-AUDIT1')), 'archive contains the invoice PDF and trip reference');
+  const unicodeBookingId = `invoice-unicode-${randomUUID()}`;
+  try {
+    const unicodeBooking = {
+      ...booking, reference: 'DRX-UNICODE', whatsappUpdatesOptIn: false,
+      pickup: { label: 'सेक्टर 56, गुरुग्राम, हरियाणा '.repeat(12), state: 'Haryana' },
+      destination: { label: 'અમદાવાદ, ગુજરાત', state: 'Gujarat' },
+      driver: { ...booking.driver, uid: driverUid, fullName: 'श्रीकांत शर्मा' },
+      customerContact: { uid: customerUid, fullName: 'अमित चौहान', phoneE164: '+919999900001' },
+      estimate: fare,
+    };
+    await Promise.all([
+      db.doc(`customerProfiles/${customerUid}`).set({ fullName: 'अमित चौहान' }, { merge: true }),
+      db.doc(`driverProfiles/${driverUid}`).set({ fullName: 'श्रीकांत शर्मा', whatsappUpdatesOptIn: false }, { merge: true }),
+      db.doc(`bookings/${unicodeBookingId}`).set(unicodeBooking),
+    ]);
+    const assignment = { ...unicodeBooking, status: 'assigned' };
+    for (const pdf of await Promise.all([
+      buildCustomerAssignmentPdf(unicodeBookingId, assignment), buildDriverAssignmentPdf(unicodeBookingId, assignment),
+    ])) {
+      assert.ok(pdf?.includes(Buffer.from('/FontFile2')), 'booking PDFs embed fonts for Indian scripts');
+      assert.ok(pdf?.includes(Buffer.from('/ToUnicode')), 'booking PDFs provide Unicode maps');
+    }
+    await sendTripCompletionInvoices(unicodeBookingId, unicodeBooking);
+    const unicodeInvoice = (await db.doc(`tripInvoices/${unicodeBookingId}`).get()).data();
+    assert.equal(unicodeInvoice.pdfStatus, 'ready');
+    for (const side of ['customer', 'driver']) {
+      const [pdf] = await bucket.file(unicodeInvoice[side].storagePath).download();
+      assert.ok(pdf.includes(Buffer.from('/FontFile2')), `${side} invoice embeds fonts`);
+      const email = resendRequests.find((message) => message.tags?.some((tag) => tag.value === `trip-invoice-${side}`) &&
+        Buffer.from(message.attachments[0].content, 'base64').equals(pdf));
+      assert.ok(email, `${side} Unicode invoice email contains the exact archived PDF`);
+    }
+  } finally {
+    const row = await db.doc(`tripInvoices/${unicodeBookingId}`).get();
+    await Promise.all(['customer', 'driver'].map(async (side) => {
+      const path = row.get(`${side}.storagePath`);
+      if (typeof path === 'string') await bucket.file(path).delete({ ignoreNotFound: true }).catch(() => {});
+    }));
+    await Promise.all([
+      row.ref.delete(), db.doc(`bookings/${unicodeBookingId}`).delete(),
+      db.collection('emailDeliveryEvents').where('bookingId', '==', unicodeBookingId).get()
+        .then((rows) => Promise.all(rows.docs.map((event) => event.ref.delete()))),
+      db.collection('whatsappTripInvoiceDeliveryEvents').where('bookingId', '==', unicodeBookingId).get()
+        .then((rows) => Promise.all(rows.docs.map((event) => event.ref.delete()))),
+    ]);
+  }
   console.log('Invoice/WhatsApp audit passed: customer and driver PDFs, exact archived-PDF match, GST/settlement rows, opted-in template delivery, trip-update retry, opt-out gating, idempotent retry, admin ZIP export.');
 } finally {
   const invoice = await db.doc(`tripInvoices/${bookingId}`).get();
@@ -289,6 +368,8 @@ try {
       .where('bookingId', '==', bookingId).where('invoiceSide', '==', side).get()
       .then((snapshot) => Promise.all(snapshot.docs.map((row) => row.ref.delete())))),
     db.collection('whatsappTripUpdateEvents').where('bookingId', '==', bookingId).get()
+      .then((snapshot) => Promise.all(snapshot.docs.map((row) => row.ref.delete()))),
+    db.collection('whatsappTripInvoiceDeliveryEvents').where('bookingId', '==', bookingId).get()
       .then((snapshot) => Promise.all(snapshot.docs.map((row) => row.ref.delete()))),
     db.doc(`whatsappConversationLinks/${createHash('sha256').update('19999999999:919999900001').digest('hex')}`).delete().catch(() => {}),
   ]);

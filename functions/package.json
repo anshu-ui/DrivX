@@ -14,12 +14,17 @@
   },
   "dependencies": {
     "@drivx/domain": "file:vendor/drivx-domain-0.1.0.tgz",
+    "bidi-js": "^1.1.0",
     "firebase-admin": "^13.0.1",
     "firebase-functions": "^7.4.0",
+    "fontkit": "^3.1.1",
+    "pdfkit": "^0.21.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@types/fontkit": "^2.0.9",
     "@types/node": "^22",
+    "@types/pdfkit": "^0.17.7",
     "firebase-functions-test": "^3.4.0",
     "typescript": "~5.9.3"
   }

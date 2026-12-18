@@ -19,7 +19,8 @@ import type { GstType } from '@drivx/domain';
 import type { Caller } from './guards';
 import { billableCompletion, configuredCommissionTerms } from './dues';
 import { failedPrecondition, invalidArgument, permissionDenied } from './errors';
-import { sendWhatsAppPdf } from './whatsapp';
+import { isWhatsAppTemplateUnavailable, sendWhatsAppPdf } from './whatsapp';
+import { needsMultilingualLayout, renderMultilingualPdf } from './multilingualPdf';
 
 type Data = Record<string, unknown>;
 type InvoiceSide = 'customer' | 'driver';
@@ -114,7 +115,7 @@ function invoiceSections(lines: string[]): Map<string, InvoiceRow[]> {
 }
 
 /** One-page trip invoice styled to match the DrivX booking confirmation PDFs. */
-function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, issuer: InvoiceIssuer, lines: string[], driverPhoto?: Buffer): Buffer {
+function compactInvoicePdf(title: string, invoiceNumber: string, invoiceDate: string, issuer: InvoiceIssuer, lines: string[], driverPhoto?: Buffer): Buffer {
   const pageHeight = 842;
   const logo = decodePdfPhoto(PDF_BRAND_LOGO);
   if (!logo) throw new Error('The DrivX PDF logo could not be decoded.');
@@ -349,6 +350,29 @@ function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, i
   return Buffer.concat(chunks);
 }
 
+async function invoicePdf(title: string, invoiceNumber: string, invoiceDate: string, issuer: InvoiceIssuer, lines: string[], driverPhoto?: Buffer): Promise<Buffer> {
+  const sections = invoiceSections(lines);
+  const reference = sections.get('Booking')?.find((row) => row.label === 'Booking reference')?.value ?? invoiceNumber;
+  const extended = () => renderMultilingualPdf({
+    title, reference, photo: driverPhoto && decodePdfPhoto(driverPhoto) ? driverPhoto : undefined,
+    sections: [
+      { title: 'Issued by', rows: [
+        { label: 'Company', value: issuer.businessName || 'DrivX' },
+        { label: 'GSTIN', value: issuer.gstin || 'Pending' },
+        ...(issuer.address ? [{ label: 'Address', value: issuer.address }] : []),
+        { label: 'Invoice number', value: invoiceNumber }, { label: 'Invoice date', value: invoiceDate },
+      ] },
+      ...Array.from(sections, ([sectionTitle, rows]) => ({ title: sectionTitle, rows })),
+    ],
+  });
+  if (needsMultilingualLayout([title, invoiceNumber, invoiceDate, ...Object.values(issuer), ...lines])) return extended();
+  try { return compactInvoicePdf(title, invoiceNumber, invoiceDate, issuer, lines, driverPhoto); }
+  catch (error) {
+    if (error instanceof Error && error.message === 'Trip invoice details exceed the one-page layout.') return extended();
+    throw error;
+  }
+}
+
 function tripRouteRows(trip: Data): string[] {
   const startedAt = epochMs(trip.startedAtMs);
   const completedAtMs = epochMs(trip.completedAtMs);
@@ -511,10 +535,17 @@ async function storeTripInvoicePdf(
   storagePath: string,
   pdf: Buffer,
   metadata: { bookingId: string; invoiceSide: InvoiceSide; invoiceNumber: string },
-): Promise<void> {
+): Promise<Buffer> {
   const file = bucket().file(storagePath);
+  const readStoredPdf = async (): Promise<Buffer> => {
+    const [stored] = await file.download();
+    if (stored.length > 5_000_000 || stored.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      throw new Error('The archived trip invoice PDF is invalid.');
+    }
+    return stored;
+  };
   const [alreadyStored] = await file.exists();
-  if (alreadyStored) return;
+  if (alreadyStored) return readStoredPdf();
   try {
     await file.save(pdf, {
       resumable: false,
@@ -526,10 +557,11 @@ async function storeTripInvoicePdf(
     // object. Treat the losing create as success only when the object exists.
     if ((error as { code?: number }).code === 412) {
       const [createdByOtherAttempt] = await file.exists();
-      if (createdByOtherAttempt) return;
+      if (createdByOtherAttempt) return readStoredPdf();
     }
     throw error;
   }
+  return pdf;
 }
 
 async function whatsappServiceWindowOpen(phoneNumberId: string, phone: string): Promise<boolean> {
@@ -640,6 +672,10 @@ async function sendTripInvoiceWhatsApp(input: {
     await writeStatus('sent', { provider: 'whatsapp_cloud_api', providerMessageId, sentAtMs: serverTimestamp(), error: null });
   } catch (error) {
     const reason = error instanceof Error ? error.message.match(/^whatsapp_[a-z0-9_]+/)?.[0] ?? 'whatsapp_delivery_failed' : 'whatsapp_delivery_failed';
+    if (isWhatsAppTemplateUnavailable(reason)) {
+      await writeStatus('awaiting_approved_template', { error: reason, retryAfterMs: Date.now() + 6 * 60 * 60 * 1000 });
+      return;
+    }
     await writeStatus('failed', { error: reason, retryAfterMs: Date.now() + 30 * 60 * 1000 });
     console.error(JSON.stringify({ fn: 'sendTripInvoiceWhatsApp', bookingId, side, outcome: 'failed', code: reason }));
   }
@@ -868,9 +904,11 @@ export async function sendTripCompletionInvoices(bookingId: string, booking: Dat
       console.warn(JSON.stringify({ level: 'warn', fn: 'sendTripCompletionInvoices', bookingId, outcome: 'driver_photo_unavailable', code: (error as { code?: unknown }).code ?? 'unknown' }));
     }
   }
-  const customerPdf = invoicePdf(customerTitle, customerInvoiceNumber, dateLabel(savedCompletedAt), invoiceIssuer, customerLines, driverPhoto);
-  const driverPdf = invoicePdf('DRIVER SETTLEMENT INVOICE', driverInvoiceNumber, dateLabel(savedCompletedAt), invoiceIssuer, driverLines);
-  if (customerPdf.length > 5_000_000 || driverPdf.length > 5_000_000) throw new Error('Trip invoice PDF exceeded the email attachment limit.');
+  const [generatedCustomerPdf, generatedDriverPdf] = await Promise.all([
+    invoicePdf(customerTitle, customerInvoiceNumber, dateLabel(savedCompletedAt), invoiceIssuer, customerLines, driverPhoto),
+    invoicePdf('DRIVER SETTLEMENT INVOICE', driverInvoiceNumber, dateLabel(savedCompletedAt), invoiceIssuer, driverLines),
+  ]);
+  if (generatedCustomerPdf.length > 5_000_000 || generatedDriverPdf.length > 5_000_000) throw new Error('Trip invoice PDF exceeded the email attachment limit.');
   const customerPath = `trip-invoices/${bookingId}/customer-${customerInvoiceNumber}.pdf`;
   const driverPath = `trip-invoices/${bookingId}/driver-${driverInvoiceNumber}.pdf`;
   const invoiceRef = db().doc(`tripInvoices/${bookingId}`);
@@ -883,9 +921,10 @@ export async function sendTripCompletionInvoices(bookingId: string, booking: Dat
     driver: { invoiceNumber: driverInvoiceNumber, storagePath: driverPath, recipientEmail: savedDriverEmail || null, emailStatus: 'pending' },
     pdfStatus: 'pending', emailStatus: 'pending', updatedAtMs: serverTimestamp(),
   }, { merge: true });
-  await Promise.all([
-    storeTripInvoicePdf(customerPath, customerPdf, { bookingId, invoiceSide: 'customer', invoiceNumber: customerInvoiceNumber }),
-    storeTripInvoicePdf(driverPath, driverPdf, { bookingId, invoiceSide: 'driver', invoiceNumber: driverInvoiceNumber }),
+  // Retries must send the archived bytes, even if a profile photo or renderer changed.
+  const [customerPdf, driverPdf] = await Promise.all([
+    storeTripInvoicePdf(customerPath, generatedCustomerPdf, { bookingId, invoiceSide: 'customer', invoiceNumber: customerInvoiceNumber }),
+    storeTripInvoicePdf(driverPath, generatedDriverPdf, { bookingId, invoiceSide: 'driver', invoiceNumber: driverInvoiceNumber }),
   ]);
   await invoiceRef.set({
     pdfStatus: 'ready', updatedAtMs: serverTimestamp(),

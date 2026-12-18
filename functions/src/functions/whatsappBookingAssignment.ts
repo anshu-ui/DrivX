@@ -10,7 +10,7 @@ import {
   WHATSAPP_PHONE_NUMBER_ID,
 } from '../lib/config';
 import { buildCustomerAssignmentPdf, buildDriverAssignmentPdf } from '../lib/bookingAssignmentEmail';
-import { sendWhatsAppPdf } from '../lib/whatsapp';
+import { isWhatsAppTemplateUnavailable, sendWhatsAppPdf } from '../lib/whatsapp';
 
 type Data = Record<string, unknown>;
 const text = (input: unknown): string => typeof input === 'string' ? input.trim() : '';
@@ -40,7 +40,8 @@ async function sendCustomerBookingPdf(bookingId: string, booking: Data, customer
   if (booking.whatsappUpdatesOptIn !== true) return;
   const eventId = createHash('sha256').update(`${bookingId}:${driverUid}`).digest('hex');
   const eventRef = db().doc(`whatsappBookingDeliveryEvents/${eventId}`);
-  if ((await eventRef.get()).get('status') === 'sent') return;
+  const current = await eventRef.get();
+  if (current.get('status') === 'sent' || Number(current.get('retryAfterMs') ?? 0) > Date.now()) return;
 
   const [userSnap, profileSnap] = await Promise.all([
     db().doc(`users/${customerUid}`).get(),
@@ -85,7 +86,9 @@ async function sendCustomerBookingPdf(bookingId: string, booking: Data, customer
     await eventRef.set({ status: 'sent', providerMessageId, sentAtMs: serverTimestamp(), updatedAtMs: serverTimestamp(), error: null }, { merge: true });
   } catch (error) {
     const reason = error instanceof Error ? error.message.match(/^whatsapp_[a-z0-9_]+/)?.[0] ?? 'whatsapp_delivery_failed' : 'whatsapp_delivery_failed';
-    await eventRef.set({ status: 'failed', error: reason, updatedAtMs: serverTimestamp() }, { merge: true });
+    const waiting = isWhatsAppTemplateUnavailable(reason);
+    await eventRef.set({ status: waiting ? 'awaiting_approved_template' : 'failed', error: reason, retryAfterMs: Date.now() + (waiting ? 6 * 60 : 30) * 60 * 1000, updatedAtMs: serverTimestamp() }, { merge: true });
+    if (waiting) return;
     console.error(JSON.stringify({ fn: 'sendCustomerBookingPdf', bookingId, outcome: 'failed', code: reason }));
   }
 }
@@ -93,7 +96,8 @@ async function sendCustomerBookingPdf(bookingId: string, booking: Data, customer
 async function sendDriverBookingPdf(bookingId: string, booking: Data, customerUid: string, driverUid: string, card: Data): Promise<void> {
   const eventId = createHash('sha256').update(`${bookingId}:${driverUid}:driver`).digest('hex');
   const eventRef = db().doc(`whatsappBookingDeliveryEvents/${eventId}`);
-  if ((await eventRef.get()).get('status') === 'sent') return;
+  const current = await eventRef.get();
+  if (current.get('status') === 'sent' || Number(current.get('retryAfterMs') ?? 0) > Date.now()) return;
 
   const [userSnap, profileSnap] = await Promise.all([
     db().doc(`users/${driverUid}`).get(),
@@ -143,7 +147,9 @@ async function sendDriverBookingPdf(bookingId: string, booking: Data, customerUi
     await eventRef.set({ status: 'sent', providerMessageId, sentAtMs: serverTimestamp(), updatedAtMs: serverTimestamp(), error: null }, { merge: true });
   } catch (error) {
     const reason = error instanceof Error ? error.message.match(/^whatsapp_[a-z0-9_]+/)?.[0] ?? 'whatsapp_delivery_failed' : 'whatsapp_delivery_failed';
-    await eventRef.set({ status: 'failed', error: reason, updatedAtMs: serverTimestamp() }, { merge: true });
+    const waiting = isWhatsAppTemplateUnavailable(reason);
+    await eventRef.set({ status: waiting ? 'awaiting_approved_template' : 'failed', error: reason, retryAfterMs: Date.now() + (waiting ? 6 * 60 : 30) * 60 * 1000, updatedAtMs: serverTimestamp() }, { merge: true });
+    if (waiting) return;
     console.error(JSON.stringify({ fn: 'sendDriverBookingPdf', bookingId, outcome: 'failed', code: reason }));
   }
 }
@@ -186,14 +192,22 @@ export const retryWhatsAppBookingAssignments = onSchedule(
   { region: REGION, schedule: 'every 15 minutes', secrets: [WHATSAPP_ACCESS_TOKEN], cpu: 'gcf_gen1', memory: '256MiB', maxInstances: 1, timeoutSeconds: 60 },
   async () => {
     const pending = await db().collection('whatsappBookingDeliveryEvents')
-      .where('status', 'in', ['awaiting_approved_template', 'awaiting_driver_consent'])
+      .where('status', 'in', ['awaiting_approved_template', 'awaiting_driver_consent', 'failed'])
       .limit(40)
       .get();
     for (const row of pending.docs) {
+      if (Number(row.get('retryAfterMs') ?? 0) > Date.now()) continue;
       const bookingId = text(row.get('bookingId'));
       if (!bookingId) continue;
       const booking = await db().doc(`bookings/${bookingId}`).get();
-      if (booking.exists) await sendAssignedBookingToWhatsApp(bookingId, booking.data() as Data);
+      const driverUid = text(row.get('driverUid'));
+      const card = booking.get('driver') as Data | undefined;
+      if (booking.exists && booking.get('status') === 'assigned' && driverUid &&
+          text(booking.get('assignedDriverUid')) === driverUid && text(card?.uid) === driverUid) {
+        await sendAssignedBookingToWhatsApp(bookingId, booking.data() as Data);
+      } else {
+        await row.ref.set({ status: 'superseded', updatedAtMs: serverTimestamp() }, { merge: true });
+      }
     }
   },
 );

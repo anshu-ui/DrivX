@@ -1,0 +1,14 @@
+Noto Sans and Noto Sans script fonts
+Source: https://github.com/notofonts/noto-fonts/tree/main/hinted/ttf
+License: SIL Open Font License 1.1 (see OFL.txt)
+Copyright 2015-2021 Google LLC. All Rights Reserved.
+Copyright 2015-2022 Google Inc. All Rights Reserved.
+Copyright 2017-2022 Google Inc. All Rights Reserved.
+Copyright 2019 Google Inc. All Rights Reserved.
+Copyright 2019-2022 Google Inc. All Rights Reserved.
+Copyright 2018-2022 Google Inc. All Rights Reserved.
+Copyright 2018 Google Inc. All Rights Reserved.
+Copyright 2019 Google LLC. All Rights Reserved.
+Copyright 2019-2022 Google LLC. All Rights Reserved.
+
+Unmodified font files are embedded as subsets in generated PDFs.

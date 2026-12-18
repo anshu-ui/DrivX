@@ -5,7 +5,7 @@ import {
   WHATSAPP_PHONE_NUMBER_ID,
   WHATSAPP_TRIP_UPDATE_TEMPLATE_NAME,
 } from './config';
-import { sendWhatsAppTemplateText, sendWhatsAppText } from './whatsapp';
+import { isWhatsAppTemplateUnavailable, sendWhatsAppTemplateText, sendWhatsAppText } from './whatsapp';
 
 type Data = Record<string, unknown>;
 type Side = 'customer' | 'driver';
@@ -104,6 +104,10 @@ export async function sendWhatsAppTripUpdate(input: {
     await setStatus('sent', { providerMessageId, sentAtMs: serverTimestamp(), provider: 'whatsapp_cloud_api', error: null, retryAfterMs: null });
   } catch (error) {
     const reason = error instanceof Error ? error.message.match(/^whatsapp_[a-z0-9_]+/)?.[0] ?? 'whatsapp_delivery_failed' : 'whatsapp_delivery_failed';
+    if (isWhatsAppTemplateUnavailable(reason)) {
+      await setStatus('awaiting_approved_template', { error: reason, retryAfterMs: Date.now() + 6 * 60 * 60 * 1000 });
+      return;
+    }
     await setStatus('failed', { error: reason, retryAfterMs: Date.now() + 30 * 60 * 1000 });
     console.error(JSON.stringify({ fn: 'sendWhatsAppTripUpdate', bookingId, stateKey, side, code: reason }));
   }

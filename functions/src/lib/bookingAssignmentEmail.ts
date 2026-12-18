@@ -5,6 +5,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { bucket, db, serverTimestamp } from './admin';
 import { RESEND_API_KEY, RESEND_FROM_EMAIL, PUBLIC_ORIGIN } from './config';
 import { CUSTOMER_CARE_CONTACTS } from '@drivx/domain';
+import { needsMultilingualLayout, renderMultilingualPdf } from './multilingualPdf';
 
 type Data = Record<string, unknown>;
 
@@ -183,7 +184,7 @@ type BookingPdfInput = {
   };
 };
 
-function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
+function compactBookingPdf(input: BookingPdfInput, photo?: Buffer): Buffer {
   const image = photo ? decodePdfPhoto(photo) : null;
   const objects: Buffer[] = [];
   const pushObject = (content: Buffer | string): number => {
@@ -462,6 +463,41 @@ function makePdf(input: BookingPdfInput, photo?: Buffer): Buffer {
   return Buffer.concat(chunks);
 }
 
+async function makePdf(input: BookingPdfInput, photo?: Buffer): Promise<Buffer> {
+  const textValues = (value: unknown): string[] => typeof value === 'string' ? [value] :
+    value && typeof value === 'object' ? Object.values(value).flatMap(textValues) : [];
+  if (!needsMultilingualLayout(textValues(input))) return compactBookingPdf(input, photo);
+  const driver = input.audience === 'driver';
+  const breakdown = input.receipt ?? input.estimateBreakdown;
+  return renderMultilingualPdf({
+    title: driver ? 'DRIVER TRIP SHEET' : input.receipt ? 'CUSTOMER TRIP RECEIPT' : 'CUSTOMER TRIP CONFIRMATION',
+    reference: input.reference,
+    photo: photo && decodePdfPhoto(photo) ? photo : undefined,
+    sections: [
+      { title: 'Trip participants', rows: [
+        { label: 'Driver', value: input.driverName }, { label: 'Driver phone', value: input.driverPhone },
+        { label: 'Driver ID', value: input.driverId }, { label: 'Vehicle', value: input.vehicle },
+        ...(input.rating ? [{ label: 'Rating', value: input.rating }] : []),
+        ...(input.customerName ? [{ label: 'Customer', value: input.customerName }] : []),
+        ...(input.customerPhone ? [{ label: 'Customer phone', value: input.customerPhone }] : []),
+      ] },
+      { title: 'Journey', rows: [
+        { label: 'Pickup', value: input.pickup }, { label: input.destinationLabel || 'Drop-off', value: input.destination },
+        { label: 'Pickup time', value: input.time }, { label: 'Service', value: input.direction },
+      ] },
+      { title: input.receipt ? 'Final fare breakdown' : 'Estimated fare breakdown', rows: [
+        ...(breakdown?.lines ?? []).map((row) => ({ label: row.label, value: row.amount })),
+        ...(breakdown ? [{ label: 'Subtotal', value: breakdown.subtotal }, { label: 'GST', value: breakdown.tax }] : []),
+        { label: input.receipt ? 'Total' : 'Estimate', value: input.fare },
+        ...(input.receipt ? [
+          { label: 'Distance', value: input.receipt.distance }, { label: 'Duration', value: input.receipt.duration },
+          { label: 'Odometer', value: input.receipt.odometer }, { label: 'Payment', value: input.receipt.payment },
+        ].filter((row) => row.value) : []),
+      ] },
+    ],
+  });
+}
+
 function emailHtml(input: {
   customerName: string; reference: string; pickup: string; destination: string; destinationLabel?: string; time: string;
   fare: string; driverName: string; driverPhone: string; driverId: string; vehicle: string;
@@ -547,7 +583,7 @@ export async function buildCustomerAssignmentPdf(bookingId: string, booking: Dat
   const direction = dailyDuty ? 'Daily Driver · local day duty' : serviceTypeId === 'chauffeur_outstation'
     ? `Outstation - ${tripDirection}`
     : serviceTypeId === 'chauffeur_hourly' ? 'Hourly package' : `In-city - ${tripDirection}`;
-  const pdf = makePdf({
+  const pdf = await makePdf({
     reference: value(booking.reference, bookingId),
     driverName: value(driver.fullName, 'Your DrivX driver'),
     driverPhone: value(driver.phoneE164, 'Phone number unavailable'),
@@ -594,7 +630,7 @@ export async function buildDriverAssignmentPdf(bookingId: string, booking: Data)
   const direction = dailyDuty ? 'Daily Driver · local day duty' : serviceTypeId === 'chauffeur_outstation'
     ? `Outstation - ${tripDirection}`
     : serviceTypeId === 'chauffeur_hourly' ? 'Hourly package' : `In-city - ${tripDirection}`;
-  const pdf = makePdf({
+  const pdf = await makePdf({
     audience: 'driver',
     reference: value(booking.reference, bookingId),
     driverName: value(driver.fullName, 'DrivX Captain'),
@@ -701,7 +737,7 @@ export async function sendCustomerAssignmentEmail(bookingId: string, booking: Da
     }
   }
 
-  const pdf = makePdf({
+  const pdf = await makePdf({
     reference,
     driverName,
     driverPhone: driverPhone || 'Phone number unavailable',
@@ -853,7 +889,7 @@ export async function sendCustomerCompletionEmail(bookingId: string, booking: Da
     }
   }
 
-  const pdf = makePdf({
+  const pdf = await makePdf({
     reference, driverName, driverPhone, driverId, vehicle: vehicleLabel, rating,
     pickup, destination, destinationLabel: dailyDuty ? 'DAILY DUTY' : 'DROP-OFF', time: scheduled, direction, fare: total,
     receipt: {

@@ -2,6 +2,11 @@ import { WHATSAPP_ACCESS_TOKEN } from './config';
 
 type Json = Record<string, unknown>;
 
+/** Meta 132001 means the configured template/language is unavailable. */
+export function isWhatsAppTemplateUnavailable(code: string): boolean {
+  return /_meta_132001(?:_|$)/.test(code);
+}
+
 /** Keep provider diagnostics useful without persisting recipient or message data. */
 function providerErrorSuffix(result: Json): string {
   const raw = result.error;
