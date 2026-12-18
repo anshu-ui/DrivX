@@ -8,6 +8,7 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -288,6 +289,65 @@ describe('profile — useCustomerProfile, useUpdateProfile', () => {
         lifetimeBookings: 0,
       }),
     );
+  });
+
+  it('rejects a stale profile creation that would overwrite a provisioned document', async () => {
+    const uid = 'cust-signup-stale-create';
+    const ref = doc(ctxFor(env, uid, 'customer').firestore(), 'customerProfiles', uid);
+    expect((await getDoc(ref)).exists()).toBe(false);
+    await env.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'customerProfiles', uid), {
+        uid, fullName: '', email: null, ratingCount: 0, lifetimeBookings: 0,
+        privacy: { preciseLocationWhileIdle: false },
+        createdAtMs: serverTimestamp(), updatedAtMs: serverTimestamp(),
+      });
+    });
+    await expectDenied(setDoc(ref, {
+      uid, fullName: 'Neha Bansal', email: 'neha@example.test',
+      ratingCount: 0, lifetimeBookings: 0, privacy: { preciseLocationWhileIdle: false },
+      createdAtMs: serverTimestamp(), updatedAtMs: serverTimestamp(),
+    }));
+  });
+
+  it('preserves server-owned fields when provisioning races with profile completion', async () => {
+    const uid = 'cust-signup-race';
+    const db = ctxFor(env, uid, 'customer').firestore();
+    const ref = doc(db, 'customerProfiles', uid);
+    let provisioned = false;
+    let attempts = 0;
+    await runTransaction(db, async (transaction) => {
+      attempts += 1;
+      const existing = await transaction.get(ref);
+      if (!existing.exists() && !provisioned) {
+        // Simulate the auth trigger creating the profile after the client read.
+        provisioned = true;
+        await env.withSecurityRulesDisabled(async (context) => {
+          await setDoc(doc(context.firestore(), 'customerProfiles', uid), {
+            uid, fullName: '', email: null, ratingCount: 0, lifetimeBookings: 0,
+            privacy: { preciseLocationWhileIdle: false },
+            createdAtMs: serverTimestamp(), updatedAtMs: serverTimestamp(),
+          });
+        });
+      }
+      if (existing.exists()) {
+        transaction.update(ref, {
+          fullName: 'Neha Bansal', email: 'neha@example.test', contactPhoneE164: '+919000000007',
+        });
+      } else {
+        transaction.set(ref, {
+          uid, fullName: 'Neha Bansal', email: 'neha@example.test',
+          contactPhoneE164: '+919000000007', ratingCount: 0, lifetimeBookings: 0,
+          privacy: { preciseLocationWhileIdle: false },
+          createdAtMs: serverTimestamp(), updatedAtMs: serverTimestamp(),
+        });
+      }
+    });
+    const saved = (await getDoc(ref)).data()!;
+    expect(attempts).toBeGreaterThan(1);
+    expect(saved.fullName).toBe('Neha Bansal');
+    expect(saved.email).toBe('neha@example.test');
+    expect(saved.lifetimeBookings).toBe(0);
+    expect(saved.createdAtMs).toBeDefined();
   });
 
   it('refuses a blank customer name on profile creation or edit', async () => {

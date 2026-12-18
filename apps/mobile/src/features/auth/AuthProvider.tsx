@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { Platform } from 'react-native';
 import {
   CLAIM_DEFAULTS,
@@ -275,77 +275,91 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { fullName, email } = profileInput.data;
 
       const ref = doc(firebase().firestore, profileCollection(surface), user.uid);
-      // Provisioning may already have opened the document. The rules forbid a
-      // client from touching server-owned keys when updating, so in that case
-      // only the fields a customer owns are written.
-      if ((await getDoc(ref)).exists()) {
-        await updateDoc(
-          ref,
-          isDriver
-            ? { fullName, email }
-            : {
-                fullName,
-                email,
-                contactPhoneE164: user.phoneNumber ?? '',
-              },
-        );
-        setNeedsProfile(false);
-        setProfileDraft({ fullName, email });
-        void AsyncStorage.removeItem(profileDraftKey(user.uid)).catch(() => undefined);
-        return;
-      }
+      // Provisioning can create the profile while this form is being saved.
+      // Read and write atomically so a concurrent create is retried as an
+      // update without replacing server-owned fields.
+      const saveProfile = () => runTransaction(firebase().firestore, async (transaction) => {
+        if ((await transaction.get(ref)).exists()) {
+          transaction.update(
+            ref,
+            isDriver
+              ? { fullName, email }
+              : {
+                  fullName,
+                  email,
+                  contactPhoneE164: user.phoneNumber ?? '',
+                },
+          );
+          return;
+        }
 
-      await setDoc(ref, {
-        uid: user.uid,
-        fullName,
-        ...(isDriver
-          ? {
-              email,
-              phoneE164: user.phoneNumber ?? '',
-              photoUrl: null,
-              languages: ['en'],
-              zoneId: claims.zoneId ?? 'delhi-ncr',
-              serviceAreas: [],
-              // The customer's driver card reads these; the office or the driver
-              // fills them in, and until then the card says so rather than
-              // guessing at a car.
-              vehicleMake: null,
-              vehicleModel: null,
-              vehiclePlate: null,
-              serviceTypeIds: [],
-              verificationStatus: 'not_started',
-              verifiedAtMs: null,
-              verifiedByUid: null,
-              rejectionReason: null,
-              documentsExpiringBeforeMs: null,
-              availabilityState: 'offline',
-              availabilitySinceMs: null,
-              ratingAverage: 0,
-              ratingCount: 0,
-              lifetimeTrips: 0,
-              onTimeArrivalRate: null,
-              acceptanceRate: null,
-            }
-          : {
-              email,
-              defaultPickup: null,
-              preferredTransmission: 'either',
-              preferredCarTypes: [],
-              contactPhoneE164: user.phoneNumber ?? '',
-              privacy: {
-                shareTripWithContact: false,
-                marketingOptIn: false,
-                whatsappMarketingOptIn: false,
-                preciseLocationWhileIdle: false,
-              },
-              emergencyContact: { name: null, phoneE164: null, sharesLiveLocation: false },
-              ratingAverage: null,
-              ratingCount: 0,
-              lifetimeBookings: 0,
-            }),
-        createdAtMs: serverTimestamp(),
-        updatedAtMs: serverTimestamp(),
+        transaction.set(ref, {
+          uid: user.uid,
+          fullName,
+          ...(isDriver
+            ? {
+                email,
+                phoneE164: user.phoneNumber ?? '',
+                photoUrl: null,
+                languages: ['en'],
+                zoneId: claims.zoneId ?? 'delhi-ncr',
+                serviceAreas: [],
+                // The customer's driver card reads these; the office or the driver
+                // fills them in, and until then the card says so rather than
+                // guessing at a car.
+                vehicleMake: null,
+                vehicleModel: null,
+                vehiclePlate: null,
+                serviceTypeIds: [],
+                verificationStatus: 'not_started',
+                verifiedAtMs: null,
+                verifiedByUid: null,
+                rejectionReason: null,
+                documentsExpiringBeforeMs: null,
+                availabilityState: 'offline',
+                availabilitySinceMs: null,
+                ratingAverage: 0,
+                ratingCount: 0,
+                lifetimeTrips: 0,
+                onTimeArrivalRate: null,
+                acceptanceRate: null,
+              }
+            : {
+                email,
+                defaultPickup: null,
+                preferredTransmission: 'either',
+                preferredCarTypes: [],
+                contactPhoneE164: user.phoneNumber ?? '',
+                privacy: {
+                  shareTripWithContact: false,
+                  marketingOptIn: false,
+                  whatsappMarketingOptIn: false,
+                  preciseLocationWhileIdle: false,
+                },
+                emergencyContact: { name: null, phoneE164: null, sharesLiveLocation: false },
+                ratingAverage: null,
+                ratingCount: 0,
+                lifetimeBookings: 0,
+              }),
+          createdAtMs: serverTimestamp(),
+          updatedAtMs: serverTimestamp(),
+        });
       });
+
+      try {
+        await saveProfile();
+      } catch (caught) {
+        if ((caught as { code?: string } | null)?.code !== 'permission-denied') throw caught;
+        // A newly verified session can still have a stale ID token when the
+        // first Firestore request starts. Refresh once before reporting failure.
+        await user.getIdToken(true);
+        try {
+          await saveProfile();
+        } catch (retryError) {
+          if ((retryError as { code?: string } | null)?.code !== 'permission-denied') throw retryError;
+          throw new Error('Your profile could not be saved. Please sign in again and retry. Your entered details are still here.');
+        }
+      }
 
       setNeedsProfile(false);
       setProfileDraft({ fullName, email });
