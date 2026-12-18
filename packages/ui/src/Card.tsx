@@ -54,6 +54,7 @@ export function Card({ children, tone = 'raised', padded = true, style, testID }
           padding: padded ? (isInset ? theme.spacing.md : theme.spacing.lg) : 0,
         },
         surface,
+        tone === 'brand' ? { overflow: 'hidden' } : { overflow: 'visible' },
         style,
       ]}
     >
@@ -64,6 +65,6 @@ export function Card({ children, tone = 'raised', padded = true, style, testID }
 
 const styles = StyleSheet.create({
   base: {
-    overflow: 'hidden',
+    minWidth: 0,
   },
 });

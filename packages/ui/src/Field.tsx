@@ -98,9 +98,10 @@ export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(func
 });
 
 const styles = StyleSheet.create({
-  root: { width: '100%' },
+  root: { width: '100%', minWidth: 0 },
   labelRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'baseline',
   },

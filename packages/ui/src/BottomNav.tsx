@@ -59,7 +59,8 @@ export function BottomNav({ tabs, activeKey, onSelect }: BottomNavProps) {
       style={[
         styles.bar,
         {
-          height: theme.sizing.navBarHeight,
+          minHeight: theme.sizing.navBarHeight,
+          paddingVertical: theme.spacing.xxs,
           backgroundColor: theme.colors.surface,
           borderTopWidth: theme.borderWidth.thin,
           borderTopColor: theme.colors.border,

@@ -199,20 +199,20 @@ export function StaffGate({
   if (!reviewer) {
     return (
       <main className="login-stage flex-1">
-        <div className="mx-auto grid min-h-[calc(100vh-2rem)] w-full max-w-[1280px] overflow-hidden rounded-[28px] border border-line bg-surface shadow-2xl lg:min-h-[min(780px,calc(100vh-4rem))] lg:grid-cols-[1.08fr_.92fr]">
+        <div className="login-layout mx-auto grid min-h-[calc(100vh-2rem)] w-full max-w-[1280px] overflow-hidden rounded-[28px] border border-line bg-surface shadow-2xl lg:min-h-[min(780px,calc(100vh-4rem))] lg:grid-cols-[1.08fr_.92fr]">
           <section className="login-brand-panel relative flex min-h-[300px] flex-col justify-between overflow-hidden p-7 text-white sm:p-10 lg:p-14">
             <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full border border-white/10" />
             <div className="absolute -bottom-40 -left-20 h-[470px] w-[470px] rounded-full border border-white/10" />
             <div className="relative z-10 flex items-center gap-3">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20"><Image src="/logo-mark-light.png" alt="" width={31} height={31} className="h-[31px] w-[31px]" priority /></span>
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20"><Image src="/admin/logo-mark-light.png" alt="" width={31} height={31} className="h-[31px] w-[31px]" unoptimized /></span>
               <span><span className="block text-xl font-extrabold tracking-tight">DrivX</span><span className="block text-[10px] font-bold uppercase tracking-[0.22em] text-white/65">Operations console</span></span>
             </div>
-            <div className="relative z-10 my-10 max-w-xl">
+            <div className="login-brand-intro relative z-10 my-10 max-w-xl">
               <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold tracking-wide text-white/90"><span className="h-2 w-2 rounded-full bg-blue-300" /> LIVE OPERATIONS</span>
-              <h1 className="mt-6 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl">Every trip.<br />In good hands.</h1>
+              <h1 className="mt-6 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl">Every trip.<br />{' '}In good hands.</h1>
               <p className="mt-5 max-w-md text-base leading-7 text-white/75">One clear view to manage bookings, review drivers and keep the DrivX network moving.</p>
             </div>
-            <div className="relative z-10 grid grid-cols-3 gap-3 border-t border-white/15 pt-5 text-xs text-white/75 sm:gap-6">
+            <div className="login-brand-metrics relative z-10 grid grid-cols-3 gap-3 border-t border-white/15 pt-5 text-xs text-white/75 sm:gap-6">
               <div><span className="block text-lg font-bold text-white">01</span>Live dispatch</div><div><span className="block text-lg font-bold text-white">02</span>Driver review</div><div><span className="block text-lg font-bold text-white">03</span>Earnings ledger</div>
             </div>
           </section>

@@ -18,6 +18,10 @@ export function Screen({ children, layout = 'scroll', bleed = false, paddedBotto
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const gutter = bleed ? 0 : theme.sizing.screenGutter;
+  // Floating tab bars must not cover the last control in a scrollable screen.
+  const scrollBottomSpace = paddedBottom
+    ? Math.max(insets.bottom + theme.spacing.xxxl, theme.sizing.navBarHeight + Math.max(insets.bottom - 16, 8) + theme.spacing.sm)
+    : insets.bottom;
 
   const content = (
     <View style={[styles.content, { paddingVertical: theme.spacing.lg, gap: theme.sizing.cardGap, width: '100%', maxWidth: maxContentWidth, alignSelf: 'center' }]}>
@@ -33,7 +37,7 @@ export function Screen({ children, layout = 'scroll', bleed = false, paddedBotto
       {layout === 'scroll' ? (
         <ScrollView
           style={{ paddingHorizontal: gutter }}
-          contentContainerStyle={{ paddingBottom: insets.bottom + (paddedBottom ? theme.spacing.xxxl : 0) }}
+          contentContainerStyle={{ paddingBottom: scrollBottomSpace }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

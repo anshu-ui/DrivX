@@ -35,6 +35,7 @@ export function SectionCard({
           borderWidth: theme.borderWidth.thin,
           borderRadius: theme.radius.xl,
           padding: theme.spacing.lg,
+          minWidth: 0,
           gap: theme.spacing.md,
         },
         theme.elevation.card,
@@ -61,12 +62,12 @@ export function SectionCard({
           variant="bodyStrong"
           tone="default"
           style={{
-            flexShrink: 1,
+            flex: 1,
+            minWidth: 80,
           }}
         >
           {title}
         </Text>
-        <View style={styles.headerSpacer} />
         {action}
       </View>
 
@@ -78,8 +79,6 @@ export function SectionCard({
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   headerIcon: { alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  // Keeps the action pinned right even when the title is long enough to wrap.
-  headerSpacer: { flex: 1 },
 });

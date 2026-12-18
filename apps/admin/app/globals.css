@@ -328,3 +328,32 @@ input, select, textarea, button { font: inherit; }
 }
 .console-section-tabs button[aria-pressed="true"] { background: #eaf1ff; color: #1d4ed8; }
 .console-section-tabs button:hover { color: #1d4ed8; }
+
+/* Let labels and long references wrap inside their own panels on phones. */
+.console-report, .console-card, .console-kpi, .console-overview-grid,
+.console-health-grid, .console-form, .console-action-list { min-width: 0; }
+.console-card-heading > *, .console-history-row > *, .console-action-list button > *,
+.console-progress-row > div:first-child > * { min-width: 0; overflow-wrap: anywhere; }
+.console-form input, .console-note, .console-search input {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+@media (max-width: 650px) {
+  .login-stage { padding: 12px; align-items: start; }
+  .login-stage .login-layout { min-height: 0; border-radius: 20px; }
+  .login-stage .login-brand-panel { min-height: 0; padding: 18px 20px; }
+  .login-brand-intro { margin: 12px 0 0; }
+  .login-brand-intro > span, .login-brand-intro > p, .login-brand-metrics { display: none; }
+  .login-brand-intro h1 { margin: 0; font-size: 23px; line-height: 1.25; }
+  .login-brand-intro h1 br { display: none; }
+  .console-card-heading, .console-history-row, .console-action-list button {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .console-button, .console-signout { min-height: 42px; }
+  .console-form input:not([type=checkbox]), .console-search input, .console-note { font-size: 16px; }
+  .console-section-tabs { flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  .console-kpis { grid-template-columns: minmax(0, 1fr); }
+}

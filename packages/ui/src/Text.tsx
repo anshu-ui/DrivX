@@ -70,5 +70,7 @@ const styles = StyleSheet.create({
   base: {
     // Keeps Android from clipping descenders on the larger display sizes.
     includeFontPadding: false,
+    minWidth: 0,
+    flexShrink: 1,
   },
 });

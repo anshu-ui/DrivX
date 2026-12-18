@@ -17,7 +17,7 @@ export function SelectBox({
   icon,
   trailing,
   expanded = false,
-  valueNumberOfLines = 1,
+  valueNumberOfLines = 0,
   valueSize = 'default',
   outlined = false,
   onPress,
@@ -74,8 +74,7 @@ export function SelectBox({
         <Text
           variant="overline"
           tone={disabled ? 'faint' : 'muted'}
-          style={{ fontSize: valueSize === 'prominent' ? theme.fontSize.xs : theme.fontSize.xs - 1, letterSpacing: 0.7 }}
-          numberOfLines={1}
+          style={{ fontSize: theme.fontSize.xs, letterSpacing: 0.7 }}
         >
           {label.toUpperCase()}
         </Text>

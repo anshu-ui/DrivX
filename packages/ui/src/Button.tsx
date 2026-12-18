@@ -131,6 +131,8 @@ export function Button({
       style={{
         alignSelf: fullWidth ? 'stretch' : 'flex-start',
         width: fullWidth ? '100%' : undefined,
+        maxWidth: '100%',
+        flexShrink: 1,
         transform: [{ scale: pressFeedback.scale }],
       }}
     >
@@ -150,6 +152,7 @@ export function Button({
           {
             minHeight: Math.max(heights[size], theme.sizing.touchTarget),
             paddingHorizontal: paddings[size],
+            paddingVertical: theme.spacing.xs,
             backgroundColor: background,
             borderColor: focused && !inactive ? colors.borderFocus : palette.border,
             borderWidth: focused && !inactive ? theme.borderWidth.focus : theme.borderWidth.thin,
@@ -170,7 +173,7 @@ export function Button({
         ) : (
           <View style={styles.content}>
             {iconLeft ? <View style={styles.iconGap}>{iconLeft}</View> : null}
-            <Text variant="button" style={{ color: foreground, flexShrink: 1, textAlign: 'center' }} numberOfLines={2}>
+            <Text variant="button" style={{ color: foreground, flexShrink: 1, textAlign: 'center' }}>
               {label}
             </Text>
             {iconRight ? <View style={styles.iconGap}>{iconRight}</View> : null}
@@ -186,11 +189,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    minWidth: 0,
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 1,
+    minWidth: 0,
   },
   iconGap: {
     marginHorizontal: 4,
