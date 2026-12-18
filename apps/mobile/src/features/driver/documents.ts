@@ -13,6 +13,7 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
+import { prepareUploadPhoto } from '../uploads/preparePhoto';
 
 /**
  * The driver's own paperwork.
@@ -57,37 +58,6 @@ const documentRef = (uid: string, type: DocumentType) =>
     firebase().firestore,
     `${COLLECTIONS.driverProfiles}/${uid}/${SUBCOLLECTIONS.driverDocuments}/${type}`,
   );
-
-/**
- * Read a picked file as a native Blob.
- *
- * Do not request base64 from Expo ImagePicker here. Passing the decoded
- * Uint8Array to Firebase Web Storage makes React Native's XHR/Blob polyfill
- * attempt to construct a Blob from an ArrayBuffer, which React Native rejects.
- * XHR's `blob` response type reads the local `file://` URI into a Blob without
- * that conversion and is also supported by browser `blob:`/file responses.
- */
-async function assetBlob(asset: PickedAsset): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.onload = () => {
-      if (request.status >= 400) {
-        reject(new Error(`Could not read the selected file (HTTP ${request.status}).`));
-        return;
-      }
-      if (!(request.response instanceof Blob)) {
-        reject(new Error('Could not read the selected file as an image. Please choose it again.'));
-        return;
-      }
-      resolve(request.response);
-    };
-    request.onerror = () => reject(new Error('Could not read the selected file. Check its permissions and try again.'));
-    request.onabort = () => reject(new Error('Reading the selected file was cancelled.'));
-    request.open('GET', asset.uri, true);
-    request.responseType = 'blob';
-    request.send();
-  });
-}
 
 /** Reads the checklist against what this driver has actually filed. */
 export function useDriverDocuments() {
@@ -162,24 +132,6 @@ export function useUploadDriverDocument() {
         throw new Error('Choose both the front and back photos before uploading this document.');
       }
 
-      const frontBlob = await assetBlob(input.frontAsset);
-      const backBlob = input.backAsset ? await assetBlob(input.backAsset) : null;
-      const validateImage = (asset: PickedAsset, blob: Blob, side: string) => {
-        const contentType = asset.mimeType ?? 'image/jpeg';
-        const file = driverDocumentUploadInputSchema.safeParse({
-          type: input.type,
-          fileName: asset.fileName ?? `${input.type}-${side}`,
-          sizeBytes: blob.size,
-          contentType,
-        });
-        if (!file.success) throw new Error(file.error.issues[0]?.message ?? `The ${side} photo cannot be uploaded.`);
-        return contentType;
-      };
-      const frontContentType = validateImage(input.frontAsset, frontBlob, 'front');
-      const backContentType = backBlob && input.backAsset
-        ? validateImage(input.backAsset, backBlob, 'back')
-        : null;
-
       const existing = await getDoc(documentRef(uid, input.type));
       const status = existing.exists() ? (existing.data().status as VerificationStatus) : null;
       if (status === 'approved' || status === 'expired') {
@@ -187,6 +139,28 @@ export function useUploadDriverDocument() {
           `This document is already ${status}. Ask the office to reopen it before uploading a new one.`,
         );
       }
+
+      // Storage rules require files strictly smaller than 8 MiB. Convert the
+      // actual image before validating, so HEIC and PNG metadata cannot cause
+      // a JPEG file to be rejected or stored with the wrong content type.
+      const photoOptions = { maxBytes: 8 * 1024 * 1024, maxDimension: 3200 };
+      const frontBlob = (await prepareUploadPhoto(input.frontAsset.uri, photoOptions)).blob;
+      const backBlob = input.backAsset ? (await prepareUploadPhoto(input.backAsset.uri, photoOptions)).blob : null;
+      const validateImage = (blob: Blob, side: string) => {
+        const contentType = 'image/jpeg';
+        const file = driverDocumentUploadInputSchema.safeParse({
+          type: input.type,
+          fileName: `${input.type}-${side}.jpg`,
+          sizeBytes: blob.size,
+          contentType,
+        });
+        if (!file.success) throw new Error(file.error.issues[0]?.message ?? `The ${side} photo cannot be uploaded.`);
+        return contentType;
+      };
+      const frontContentType = validateImage(frontBlob, 'front');
+      const backContentType = backBlob && input.backAsset
+        ? validateImage(backBlob, 'back')
+        : null;
 
       const clients = firebase();
       const [frontUpload, backUpload] = await Promise.all([

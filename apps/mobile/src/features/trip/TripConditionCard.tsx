@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Image, TextInput, View } from 'react-native';
+import { Image, Platform, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Button, Card, Text, useTheme } from '@drivx/ui';
 import { callFunction } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
 import { dateTime } from '../customer/labels';
+import { prepareUploadPhoto } from '../uploads/preparePhoto';
 
 type Phase = 'pickup' | 'dropoff';
 type Entry = { phase: Phase; atMs: number | null; note: string; odometerKm: number | null };
@@ -31,14 +32,20 @@ export function TripConditionCard({ bookingId, driver = false, status }: { booki
   async function upload(phase: Phase, camera: boolean) {
     setBusy(true); setNotice(null);
     try {
-      const permission = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) { setNotice(camera ? 'Allow camera access in settings to take a photo.' : 'Allow photo access in settings to choose a photo.'); return; }
-      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.5, base64: true, allowsEditing: false };
+      if (Platform.OS !== 'web') {
+        const permission = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) { setNotice(camera ? 'Allow camera access in settings to take a photo.' : 'Allow photo access in settings to choose a photo.'); return; }
+      }
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ['images'], quality: 1, allowsEditing: false,
+        preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      };
       const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
       const asset = !result.canceled ? result.assets[0] : null;
       if (!asset) return;
-      if (!asset.base64 || asset.base64.length > 2_666_668) { setNotice('Choose an image smaller than 2 MB.'); return; }
-      await callFunction(firebase(), 'submitTripCondition', { bookingId, phase, imageBase64: asset.base64, note: note.trim() });
+      const prepared = await prepareUploadPhoto(asset.uri, { maxBytes: 2_000_000, maxDimension: 2000, base64: true });
+      if (!prepared.base64) { setNotice('Could not prepare this photo. Please try again.'); return; }
+      await callFunction(firebase(), 'submitTripCondition', { bookingId, phase, imageBase64: prepared.base64, note: note.trim() });
       setNote(''); setNotice('Condition photo saved.'); setRevision((v) => v + 1);
     } catch (e) { setNotice(e instanceof Error ? e.message : 'Photo upload failed.'); } finally { setBusy(false); }
   }

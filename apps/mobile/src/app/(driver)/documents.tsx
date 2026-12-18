@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, View } from 'react-native';
+import { Image, Platform, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Card, Field, Screen, ScreenHeader, StateView, StatusPill, Text, useTheme } from '@drivx/ui';
@@ -328,31 +328,33 @@ export default function DriverDocuments() {
 
   async function pick(item: (typeof CHECKLIST)[number], side: 'front' | 'back', from: 'library' | 'camera') {
     setError(null);
-    const permission =
-      from === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      setError(
-        from === 'camera'
-          ? 'Camera access was refused. Allow it in settings, or upload a photo from the gallery.'
-          : 'Photo access was refused. Allow it in settings to upload a document.',
-      );
+    let picked: ImagePicker.ImagePickerResult;
+    try {
+      // On web, open the picker directly from the tap to preserve browser activation.
+      if (Platform.OS !== 'web') {
+        const permission = from === 'camera'
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          setError(from === 'camera'
+            ? 'Camera access was refused. Allow it in settings, or upload a photo from the gallery.'
+            : 'Photo access was refused. Allow it in settings to upload a document.');
+          return;
+        }
+      }
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ['images'],
+        quality: 1,
+        allowsEditing: false,
+        preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+      };
+      picked = from === 'camera'
+        ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
+    } catch {
+      setError('Could not open the camera or gallery. Check permissions and try again.');
       return;
     }
-
-    const picked =
-      from === 'camera'
-        ? await ImagePicker.launchCameraAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            allowsEditing: false,
-          })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-            allowsEditing: false,
-          });
     if (picked.canceled || picked.assets.length === 0) return;
 
     const [asset] = picked.assets;
