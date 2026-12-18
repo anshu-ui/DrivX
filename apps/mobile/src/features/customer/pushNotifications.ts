@@ -20,6 +20,7 @@ import { callFunction } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
 import type { AppSurface } from '../../lib/appSurface';
 import { trackAppHealthEvent } from '../../lib/analytics';
+import { presentPushUnlessInboxShows } from './notificationPresentation';
 
 type NotificationSurface = Exclude<AppSurface, null>;
 const ANDROID_TRIP_CHANNEL_ID = 'drivx_trip_alerts';
@@ -166,17 +167,20 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
         trackAppHealthEvent('push_registration', 'success');
         stopMessage = onWebMessage(messaging, (message) => {
           if (!active || Notification.permission !== 'granted') return;
-          const title = message.notification?.title ?? 'DrivX update';
-          const body = message.notification?.body ?? 'There is an update to your booking.';
-          try {
-            const notification = new Notification(title, { body, icon: '/favicon.ico', data: message.data });
-            notification.onclick = () => {
-              const route = typeof message.data?.route === 'string' ? message.data.route : '/';
-          const base = `/${surface}`;
-              const targetPath = route === '/' ? `${base}/` : route.startsWith(`${base}/`) ? route : `${base}${route.startsWith('/') ? route : `/${route}`}`;
-              window.location.assign(new URL(targetPath, window.location.origin).href);
-            };
-          } catch { /* Inbox remains available. */ }
+          presentPushUnlessInboxShows(message.data?.notificationId, () => {
+            if (!active || Notification.permission !== 'granted') return;
+            const title = message.notification?.title ?? 'DrivX update';
+            const body = message.notification?.body ?? 'There is an update to your booking.';
+            try {
+              const notification = new Notification(title, { body, icon: '/favicon.ico', data: message.data });
+              notification.onclick = () => {
+                const route = typeof message.data?.route === 'string' ? message.data.route : '/';
+                const base = `/${surface}`;
+                const targetPath = route === '/' ? `${base}/` : route.startsWith(`${base}/`) ? route : `${base}${route.startsWith('/') ? route : `/${route}`}`;
+                window.location.assign(new URL(targetPath, window.location.origin).href);
+              };
+            } catch { /* Inbox remains available. */ }
+          });
         });
       };
       const onSyncFailure = (error: unknown) => {
@@ -206,19 +210,23 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
     const messaging = getMessaging();
     const stopToken = onTokenRefresh(messaging, (token) => void sync(token).catch(onSyncFailure));
     const stopMessage = onMessage(messaging, (message) => {
-      const title = message.notification?.title ?? 'DrivX update';
-      const body = message.notification?.body ?? 'There is an update to your booking.';
-      void scheduleNotificationAsync({
-        content: {
-          title,
-          body,
-          data: message.data,
-          sound: 'default',
-          color: '#2563EB',
-          priority: 'high',
-        },
-        trigger: Platform.OS === 'android' ? { channelId: ANDROID_TRIP_CHANNEL_ID } : null,
-      }).catch(() => undefined);
+      const notificationId = message.data?.notificationId;
+      presentPushUnlessInboxShows(typeof notificationId === 'string' ? notificationId : undefined, () => {
+        if (!active) return;
+        const title = message.notification?.title ?? 'DrivX update';
+        const body = message.notification?.body ?? 'There is an update to your booking.';
+        void scheduleNotificationAsync({
+          content: {
+            title,
+            body,
+            data: message.data,
+            sound: 'default',
+            color: '#2563EB',
+            priority: 'high',
+          },
+          trigger: Platform.OS === 'android' ? { channelId: ANDROID_TRIP_CHANNEL_ID } : null,
+        }).catch(() => undefined);
+      });
     });
     const stopResponse = addNotificationResponseReceivedListener(openNotificationRoute);
     void getLastNotificationResponseAsync().then((response) => {

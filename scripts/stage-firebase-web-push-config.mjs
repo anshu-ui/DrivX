@@ -37,7 +37,12 @@ for (const destination of destinations) {
   const indexFile = path.join(root, destination, 'index.html');
   let html = fs.readFileSync(indexFile, 'utf8');
   if (!html.includes('firebase-config.js')) {
-    html = html.replace('</head>', `    <script src="firebase-config.js"></script>\n  </head>`);
+    const surface = path.basename(destination);
+    if (!['customer', 'driver'].includes(surface)) {
+      throw new Error(`Unexpected hosted app directory: ${destination}`);
+    }
+    // Absolute paths also work when Hosting serves the SPA at a nested route.
+    html = html.replace('</head>', `    <script src="/${surface}/firebase-config.js"></script>\n  </head>`);
     fs.writeFileSync(indexFile, html);
   }
   console.log(`Staged Firebase public messaging config: ${destination}`);

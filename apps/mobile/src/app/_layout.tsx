@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -20,6 +20,7 @@ import { AuthProvider, useSession } from '../features/auth/AuthProvider';
 import AdminApp from '../admin/AdminApp';
 import { usePushRegistrationSync } from '../features/customer/pushNotifications';
 import { PushPermissionGate } from '../components/PushPermissionGate';
+import { NotificationLiveAlert } from '../components/NotificationLiveAlert';
 import { appSurface } from '../lib/appSurface';
 import { trackAppScreen } from '../lib/analytics';
 import '../features/driver/locationTask';
@@ -82,7 +83,14 @@ function RootStack() {
   );
 
   if (status === 'signed_in' && user && canUseSurface && !needsProfile) {
-    return <PushPermissionGate user={user} surface={notificationSurface} onSignOut={signOut}>{stack}</PushPermissionGate>;
+    return (
+      <PushPermissionGate key={stackKey} user={user} surface={notificationSurface} onSignOut={signOut}>
+        <View style={{ flex: 1 }}>
+          {stack}
+          <NotificationLiveAlert key={stackKey} surface={surface} />
+        </View>
+      </PushPermissionGate>
+    );
   }
   return stack;
 }

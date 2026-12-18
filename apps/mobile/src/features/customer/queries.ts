@@ -160,6 +160,7 @@ export type NotificationView = {
   title: string | null;
   body: string | null;
   type: string | null;
+  route: string | null;
   createdAtMs: number | null;
   readAtMs: number | null;
 };
@@ -356,7 +357,6 @@ export function useMyBookings() {
   // assigned" and the quoted fare beside a live trip that had already moved on.
   useEffect(() => {
     if (!user) return undefined;
-    const changed = () => void client.invalidateQueries({ queryKey });
     return onSnapshot(
       query(
         collection(firebase().firestore, COLLECTIONS.bookings),
@@ -364,8 +364,8 @@ export function useMyBookings() {
         orderBy('createdAtMs', 'desc'),
         limit(25),
       ),
-      changed,
-      changed,
+      (snapshot) => client.setQueryData(queryKey, snapshot.docs.map(bookingView)),
+      () => void client.invalidateQueries({ queryKey }),
     );
   }, [user, client, queryKey]);
 
@@ -509,37 +509,50 @@ export function useSavedPlaces(enabled = true) {
   });
 }
 
+function notificationViews(docs: QueryDocumentSnapshot[]): NotificationView[] {
+  return docs.map((docSnap) => {
+    const data = docSnap.data() as Record<string, unknown>;
+    return {
+      id: docSnap.id,
+      title: text(data.title),
+      body: text(data.body),
+      type: text(data.type),
+      route: text(data.route),
+      createdAtMs: toEpochMs(data.createdAtMs),
+      readAtMs: toEpochMs(data.readAtMs),
+    };
+  });
+}
+
 export function useNotifications(surface: 'customer' | 'driver' | 'admin') {
   const { user } = useSession();
+  const client = useQueryClient();
+  const uid = user?.uid ?? 'anon';
+  const queryKey = useMemo(() => ['notifications', uid, surface], [uid, surface]);
+  const notificationQuery = useMemo(() => query(
+    collection(firebase().firestore, COLLECTIONS.users, uid, SUBCOLLECTIONS.notifications),
+    where('surface', 'in', [surface, 'all']),
+    orderBy('createdAtMs', 'desc'),
+    limit(25),
+  ), [uid, surface]);
+
+  // The inbox stays live even when OS push permission is disabled.
+  useEffect(() => {
+    if (!user) return undefined;
+    return onSnapshot(
+      notificationQuery,
+      (snapshot) => client.setQueryData(queryKey, notificationViews(snapshot.docs)),
+      () => void client.invalidateQueries({ queryKey }),
+    );
+  }, [user, client, queryKey, notificationQuery]);
+
   return useQuery({
-    queryKey: ['notifications', user?.uid ?? 'anon', surface],
+    queryKey,
     enabled: Boolean(user),
+    staleTime: Infinity,
     queryFn: async () => {
-      const snap = await getDocs(
-        query(
-          collection(
-            firebase().firestore,
-            COLLECTIONS.users,
-            user!.uid,
-            SUBCOLLECTIONS.notifications,
-          ),
-          where('surface', 'in', [surface, 'all']),
-          limit(25),
-        ),
-      );
-      return snap.docs
-        .map((docSnap) => {
-          const data = docSnap.data() as Record<string, unknown>;
-          return {
-            id: docSnap.id,
-            title: text(data.title),
-            body: text(data.body),
-            type: text(data.type),
-            createdAtMs: toEpochMs(data.createdAtMs),
-            readAtMs: toEpochMs(data.readAtMs),
-          } satisfies NotificationView;
-        })
-        .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+      const snap = await getDocs(notificationQuery);
+      return notificationViews(snap.docs);
     },
   });
 }
