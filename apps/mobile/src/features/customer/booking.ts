@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useIsFocused } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   fareQuoteInputSchema,
@@ -14,6 +15,9 @@ import { COLLECTIONS } from '@drivx/domain';
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
+import { MIN_LEAD_MS } from './bookingClock';
+
+export { MIN_LEAD_MS } from './bookingClock';
 
 /**
  * The two reads that go through the server because the client is not allowed to
@@ -81,9 +85,6 @@ export function nextScheduleSlot(nowMs: number): ScheduleSlot {
 }
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-
-/** Matches `createBookingInputSchema`: every pickup needs 30 minutes' notice. */
-export const MIN_LEAD_MS = 30 * 60 * 1000;
 
 /** End of the date six calendar months from today, measured in India time. */
 export function latestBookingDateMs(nowMs: number): number {
@@ -172,9 +173,10 @@ export function upcomingDays(nowMs: number, count = 90): ScheduleDay[] {
     day: 'numeric',
     month: 'short',
   });
+  const today = istDayStart(0, nowMs);
   return Array.from({ length: count }, (_, offsetDays) => ({
     offsetDays,
-    label: dayLabel(offsetDays) || weekday.format(new Date(istDayStart(offsetDays, nowMs))),
+    label: dayLabel(offsetDays) || weekday.format(new Date(today + offsetDays * 86_400_000)),
   }));
 }
 
@@ -216,14 +218,15 @@ export function useNowMs(intervalMs: number = 15_000): number {
 /** Services the customer may book, plus the ones that exist but cannot. */
 export function useBookingOptions() {
   const { user } = useSession();
+  const focused = useIsFocused();
   return useQuery({
     queryKey: ['bookingOptions', user?.uid ?? 'anon'],
-    enabled: Boolean(user),
+    enabled: Boolean(user) && focused,
     // Prices are editable from Admin. Refresh the published rate card while
     // the booking screen is open so an installed app sees changes promptly;
     // quoteFare still reads the authoritative rule on the server every time.
     staleTime: 0,
-    refetchInterval: 15_000,
+    refetchInterval: focused ? 15_000 : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     queryFn: async () => {

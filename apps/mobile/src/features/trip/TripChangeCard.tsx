@@ -36,12 +36,14 @@ export function TripChangeCard({ bookingId, status, serviceTypeId, tripDirection
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(timer);
-  }, []);
-
   const active = preview && preview.expiresAtMs > now && (!pending || pending.id !== preview.id) ? preview : (pending ?? preview);
+  const expiry = active?.expiresAtMs ?? null;
+  useEffect(() => {
+    if (expiry === null) return undefined;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expiry]);
+
   const change = active && active.expiresAtMs > now ? active : null;
   const canSchedule = !driver && ['requested', 'searching_driver'].includes(status);
   const running = ['trip_started', 'in_progress'].includes(status);
@@ -134,8 +136,8 @@ export function TripChangeCard({ bookingId, status, serviceTypeId, tripDirection
       {canExtend ? <Button appearance="secondary" label="Request 1 extra hour" disabled={busy} onPress={() => void request({ kind: 'extension', extraMinutes: 60 })} /> : null}
     </> : null}
     {notice ? <Text variant="caption" accessibilityRole="alert">{notice}</Text> : null}
-    {picker === 'schedule' ? <PickupTimeWheelModal initialEpochMs={null} nowMs={now}
-      onClose={() => setPicker(null)} onConfirm={(slot) => void request({ kind: 'schedule', scheduledForMs: scheduledEpochMs(slot, now) })} /> : null}
+    {picker === 'schedule' ? <PickupTimeWheelModal initialEpochMs={null}
+      onClose={() => setPicker(null)} onConfirm={(slot) => void request({ kind: 'schedule', scheduledForMs: scheduledEpochMs(slot, Date.now()) })} /> : null}
     {picker === 'destination' ? <Sheet open title="Choose new destination" onClose={() => setPicker(null)}
       subtitle="A fresh route and fare estimate will be shown before you confirm.">
       <PlaceSearchPanel title="Destination address" savedPlaces={places.data ?? []} pickedPlaceId={null}

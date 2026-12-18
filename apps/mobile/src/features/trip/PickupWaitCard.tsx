@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Animated, Easing, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { CUSTOMER_FARE_GST_RATE } from '@drivx/domain';
-import { Card, Text, useTheme } from '@drivx/ui';
+import { Card, Text, useReducedMotion, useTheme } from '@drivx/ui';
 import { money } from '../customer/labels';
 
 function clock(seconds: number): string {
@@ -24,22 +25,28 @@ export function PickupWaitCard({
   active: boolean;
 }) {
   const theme = useTheme();
-  const [now, setNow] = useState(0);
+  const focused = useIsFocused();
+  const reducedMotion = useReducedMotion();
+  const [now, setNow] = useState(() => Date.now());
   const [pulse] = useState(() => new Animated.Value(0.55));
   useEffect(() => {
+    if (!focused || !active || arrivalConfirmedAtMs === null) return undefined;
     const initial = setTimeout(() => setNow(Date.now()), 0);
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => { clearTimeout(initial); clearInterval(timer); };
-  }, []);
+  }, [focused, active, arrivalConfirmedAtMs]);
   useEffect(() => {
-    if (!active || arrivalConfirmedAtMs === null) return undefined;
+    if (!focused || !active || arrivalConfirmedAtMs === null || reducedMotion) {
+      pulse.setValue(1);
+      return undefined;
+    }
     const animation = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
       Animated.timing(pulse, { toValue: 0.55, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
     ]));
     animation.start();
     return () => animation.stop();
-  }, [active, arrivalConfirmedAtMs, pulse]);
+  }, [active, arrivalConfirmedAtMs, pulse, focused, reducedMotion]);
 
   const freeMs = Math.max(0, freeMinutes) * 60_000;
   const startsAt = waitingStartedAtMs ?? arrivalConfirmedAtMs;

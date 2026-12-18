@@ -19,6 +19,7 @@ import {
   pickupTimeNeedsMoreNotice,
   scheduledEpochMs,
   upcomingDays,
+  useNowMs,
   type ScheduleDay,
   type ScheduleSlot,
 } from './booking';
@@ -164,25 +165,25 @@ function selectedDateLabel(day: ScheduleDay | undefined, slot: ScheduleSlot): st
 
 export function PickupTimeWheelModal({
   initialEpochMs,
-  nowMs,
   onClose,
   onConfirm,
 }: {
   initialEpochMs: number | null;
-  nowMs: number;
   onClose: () => void;
   onConfirm: (slot: ScheduleSlot) => void;
 }) {
   const theme = useTheme();
+  const nowMs = useNowMs(5_000);
+  const dayKey = Math.floor((nowMs + 19_800_000) / 86_400_000);
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const wheelHeight = Math.min(WHEEL_HEIGHT, Math.max(ITEM_HEIGHT * 4, windowHeight * 0.3));
   const compact = windowWidth < 360;
   const dates = useMemo(() => {
-    const latest = latestBookingDateMs(nowMs);
-    return upcomingDays(nowMs, 200).filter((day) =>
-      scheduledEpochMs({ offsetDays: day.offsetDays, hour12: 12, minute: 0, meridiem: 'pm' }, nowMs) <= latest,
-    );
-  }, [nowMs]);
+    const dayReference = dayKey * 86_400_000 - 19_800_000;
+    const latest = latestBookingDateMs(dayReference);
+    const todayNoon = scheduledEpochMs({ offsetDays: 0, hour12: 12, minute: 0, meridiem: 'pm' }, dayReference);
+    return upcomingDays(dayReference, 200).filter((day) => todayNoon + day.offsetDays * 86_400_000 <= latest);
+  }, [dayKey]);
   const initialSlot = useMemo(() => {
     const fallback = nextScheduleSlot(nowMs);
     return scheduleSlotAtEpoch(initialEpochMs ?? scheduledEpochMs(fallback, nowMs), nowMs);

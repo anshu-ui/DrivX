@@ -20,6 +20,22 @@ export type LiveDriverFix = {
   routePolyline?: string | null;
 };
 
+function sameFix(a: LiveDriverFix | null, b: LiveDriverFix | null): boolean {
+  if (!a || !b) return a === b;
+  return a.lat === b.lat && a.lng === b.lng && a.receivedAtMs === b.receivedAtMs &&
+    a.accuracyMeters === b.accuracyMeters && a.stale === b.stale &&
+    a.etaMinutes === b.etaMinutes && a.etaDistanceMeters === b.etaDistanceMeters &&
+    a.etaTarget === b.etaTarget && a.routePolyline === b.routePolyline;
+}
+
+function updateFix(
+  current: { key: string; fix: LiveDriverFix | null },
+  key: string,
+  fix: LiveDriverFix | null,
+) {
+  return current.key === key && sameFix(current.fix, fix) ? current : { key, fix };
+}
+
 /** The active booking stream is readable only to its customer, assigned driver and staff. */
 export function useLiveDriverFix(bookingId: string | undefined, enabled: boolean): LiveDriverFix | null {
   const [state, setState] = useState<{ key: string; fix: LiveDriverFix | null }>({ key: '', fix: null });
@@ -39,12 +55,10 @@ export function useLiveDriverFix(bookingId: string | undefined, enabled: boolean
           typeof location.lng !== 'number' ||
           typeof location.receivedAtMs !== 'number'
         ) {
-          setState({ key, fix: null });
+          setState((current) => updateFix(current, key, null));
           return;
         }
-        setState({
-          key,
-          fix: {
+        const fix: LiveDriverFix = {
             lat: location.lat,
             lng: location.lng,
             receivedAtMs: location.receivedAtMs,
@@ -54,10 +68,10 @@ export function useLiveDriverFix(bookingId: string | undefined, enabled: boolean
             etaDistanceMeters: typeof activeBooking?.etaDistanceMeters === 'number' ? activeBooking.etaDistanceMeters : null,
             etaTarget: activeBooking?.etaTarget === 'pickup' || activeBooking?.etaTarget === 'destination' ? activeBooking.etaTarget : null,
             routePolyline: typeof activeBooking?.routePolyline === 'string' ? activeBooking.routePolyline : null,
-          },
-        });
+        };
+        setState((current) => updateFix(current, key, fix));
       },
-      () => setState({ key, fix: null }),
+      () => setState((current) => updateFix(current, key, null)),
     );
   }, [bookingId, enabled, key]);
 
@@ -65,9 +79,10 @@ export function useLiveDriverFix(bookingId: string | undefined, enabled: boolean
   useEffect(() => {
     if (!bookingId || !enabled) return undefined;
     const timer = setInterval(() => {
-      setState((current) => current.key !== key || !current.fix ? current : {
-        key,
-        fix: { ...current.fix, stale: Date.now() - current.fix.receivedAtMs > RTDB_RETENTION.staleAfterMs },
+      setState((current) => {
+        if (current.key !== key || !current.fix) return current;
+        const stale = Date.now() - current.fix.receivedAtMs > RTDB_RETENTION.staleAfterMs;
+        return stale === current.fix.stale ? current : { key, fix: { ...current.fix, stale } };
       });
     }, 5_000);
     return () => clearInterval(timer);
@@ -135,17 +150,18 @@ export function useLiveCustomerFix(bookingId: string | undefined, enabled: boole
     return onValue(ref(firebase().database, `${RTDB_PATHS.activeBooking(bookingId)}/customerLocation`), (snapshot) => {
       const location = snapshot.val() as Record<string, unknown> | null;
       if (!location || typeof location.lat !== 'number' || typeof location.lng !== 'number' || typeof location.receivedAtMs !== 'number') {
-        setState({ key, fix: null });
+        setState((current) => updateFix(current, key, null));
         return;
       }
-      setState({ key, fix: {
+      const fix: LiveDriverFix = {
         lat: location.lat,
         lng: location.lng,
         receivedAtMs: location.receivedAtMs,
         accuracyMeters: typeof location.accuracyMeters === 'number' ? location.accuracyMeters : null,
         stale: Date.now() - location.receivedAtMs > RTDB_RETENTION.staleAfterMs,
-      } });
-    }, () => setState({ key, fix: null }));
+      };
+      setState((current) => updateFix(current, key, fix));
+    }, () => setState((current) => updateFix(current, key, null)));
   }, [bookingId, enabled, key]);
   return state.key === key ? state.fix : null;
 }

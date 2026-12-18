@@ -179,14 +179,14 @@ export function useDriverTrip() {
 
   useEffect(() => {
     if (!user) return undefined;
-    const changed = () => void client.invalidateQueries({ queryKey });
+    const changed = () => void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
     return onSnapshot(onDutyQuery(user.uid), changed, changed);
   }, [user, client, queryKey]);
 
   return useQuery({
     queryKey,
     enabled: Boolean(user),
-    refetchInterval: 30_000,
+    staleTime: 30_000,
     retry: 2,
     queryFn: async () => {
       const list = await getDocsFromServer(onDutyQuery(user!.uid));

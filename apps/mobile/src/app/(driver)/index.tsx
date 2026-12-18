@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Animated, View } from 'react-native';
+import { Animated, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
-import { Button, Card, Screen, ScreenHeader, StateView, StatusPill, Text, useTheme } from '@drivx/ui';
+import { router, useIsFocused } from 'expo-router';
+import { Button, Card, Screen, ScreenHeader, StateView, StatusPill, Text, useReducedMotion, useTheme } from '@drivx/ui';
 import { DUTY_TERMS, formatINR } from '@drivx/domain';
 import { useSession } from '../../features/auth/AuthProvider';
 import {
@@ -41,6 +41,10 @@ import {
  */
 export default function DriverHome() {
   const theme = useTheme();
+  const focused = useIsFocused();
+  const reducedMotion = useReducedMotion();
+  const { width, fontScale } = useWindowDimensions();
+  const compactStats = width < 460 || fontScale > 1.25;
   const [entrance] = useState(() => new Animated.Value(0));
   const [livePulse] = useState(() => new Animated.Value(0.45));
   const { user } = useSession();
@@ -59,14 +63,20 @@ export default function DriverHome() {
   const [notice, setNotice] = useState<string | null>(null);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
   useEffect(() => {
-    Animated.timing(entrance, { toValue: 1, duration: 320, useNativeDriver: true }).start();
-  }, [entrance]);
+    if (reducedMotion) {
+      entrance.setValue(1);
+      return undefined;
+    }
+    const animation = Animated.timing(entrance, { toValue: 1, duration: 320, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [entrance, reducedMotion]);
   const dutyTermsAccepted = profile?.dutyTermsVersion === DUTY_TERMS.version;
   const online = profile?.availabilityState === 'online';
   useEffect(() => {
-    if (!online) {
-      livePulse.setValue(0.45);
-      return;
+    if (!online || !focused || reducedMotion) {
+      livePulse.setValue(online ? 1 : 0.45);
+      return undefined;
     }
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(livePulse, { toValue: 1, duration: 850, useNativeDriver: true }),
@@ -74,7 +84,7 @@ export default function DriverHome() {
     ]));
     loop.start();
     return () => loop.stop();
-  }, [livePulse, online]);
+  }, [livePulse, online, focused, reducedMotion]);
   usePublishDriverLocation(online, trip.data?.id ?? null);
   const oldestUnpaid = dues.rows.find((row) => row.status === 'unpaid') ?? null;
 
@@ -157,39 +167,29 @@ export default function DriverHome() {
         </Card>
 
         <Card style={{ gap: theme.spacing.md }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: theme.spacing.md }}>
-            <View style={{ flex: 1, gap: theme.spacing.xxs }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: theme.spacing.md }}>
+            <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 100, gap: theme.spacing.xxs }}>
               <Text variant="overline" tone="primary">DRIVX CAPTAIN · DASHBOARD</Text>
-              <Text variant="heading" tone="brand" numberOfLines={1}>{profile?.fullName ?? status.label}</Text>
+              <Text variant="heading" tone="brand">{profile?.fullName ?? status.label}</Text>
               <Text variant="caption" tone="muted">{profile?.driverId ? `Driver ID ${profile.driverId}` : user?.phoneNumber ?? 'Phone number unavailable'}</Text>
             </View>
             <StatusPill label={status.label} tone={status.tone} />
           </View>
-          <View style={{ flexDirection: 'row', gap: theme.spacing.xs }}>
-            <View style={{ flex: 1, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
-              <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="star" size={14} color={theme.colors.onPrimary} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
+            {([
+              { icon: 'star', label: 'Rating', value: profile?.ratingCount ? `${profile.ratingAverage.toFixed(2)} ★` : '—', detail: profile?.ratingCount ? `${profile.ratingCount} reviews` : 'No reviews yet' },
+              { icon: 'car-sport-outline', label: 'Completed trips', value: profile?.lifetimeTrips ?? 0, detail: 'Since joining DrivX' },
+              { icon: 'wallet-outline', label: 'Commission rate', value: priced[0] ? `${Math.round(priced[0].split!.rate * 100)}%` : '—', detail: priced.length ? 'Latest completed trip' : 'Shown after first trip' },
+            ] as const).map((item) => (
+              <View key={item.label} style={{ flexGrow: 1, flexShrink: 1, flexBasis: compactStats ? '44%' : 0, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
+                <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name={item.icon} size={14} color={theme.colors.onPrimary} />
+                </View>
+                <Text variant="caption" tone="muted">{item.label}</Text>
+                <Text variant="subheading" tone="brand">{item.value}</Text>
+                <Text variant="caption" tone="faint">{item.detail}</Text>
               </View>
-              <Text variant="caption" tone="muted" numberOfLines={1} adjustsFontSizeToFit>Rating</Text>
-              <Text variant="subheading" tone="brand">{profile?.ratingCount ? `${profile.ratingAverage.toFixed(2)} ★` : '—'}</Text>
-              <Text variant="caption" tone="faint" numberOfLines={1} adjustsFontSizeToFit>{profile?.ratingCount ? `${profile.ratingCount} reviews` : 'No reviews yet'}</Text>
-            </View>
-            <View style={{ flex: 1, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
-              <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="car-sport-outline" size={14} color={theme.colors.onPrimary} />
-              </View>
-              <Text variant="caption" tone="muted" numberOfLines={1} adjustsFontSizeToFit>Completed trips</Text>
-              <Text variant="subheading" tone="brand">{profile?.lifetimeTrips ?? 0}</Text>
-              <Text variant="caption" tone="faint" numberOfLines={1} adjustsFontSizeToFit>Since joining DrivX</Text>
-            </View>
-            <View style={{ flex: 1, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
-              <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="wallet-outline" size={14} color={theme.colors.onPrimary} />
-              </View>
-              <Text variant="caption" tone="muted" numberOfLines={1} adjustsFontSizeToFit>Commission rate</Text>
-              <Text variant="subheading" tone="brand">{priced[0] ? `${Math.round(priced[0].split!.rate * 100)}%` : '—'}</Text>
-              <Text variant="caption" tone="faint" numberOfLines={1} adjustsFontSizeToFit>{priced.length ? 'Latest completed trip' : 'Shown after first trip'}</Text>
-            </View>
+            ))}
           </View>
         </Card>
 

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Animated, View } from 'react-native';
+import { Animated, useWindowDimensions, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Card, Text, useTheme } from '@drivx/ui';
+import { Card, Text, useReducedMotion, useTheme } from '@drivx/ui';
 import { firstNameOf, greetingForHour } from '../features/mobileTheme';
 
 type MobileWelcomeHeroProps = {
@@ -13,11 +14,21 @@ type MobileWelcomeHeroProps = {
 /** Welcome and route preview shared by the customer and driver home screens. */
 export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroProps) {
   const theme = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 360 || fontScale > 1.25;
+  const reducedMotion = useReducedMotion();
+  const focused = useIsFocused();
   const [pulse] = useState(() => new Animated.Value(0.55));
   const [hour, setHour] = useState(() => new Date().getHours());
 
   useEffect(() => {
+    if (!focused) return undefined;
+    const refresh = setTimeout(() => setHour(new Date().getHours()), 0);
     const clock = setInterval(() => setHour(new Date().getHours()), 60_000);
+    if (reducedMotion || compact) {
+      pulse.setValue(1);
+      return () => { clearTimeout(refresh); clearInterval(clock); };
+    }
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, { toValue: 1, duration: 1250, useNativeDriver: true }),
@@ -27,9 +38,10 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
     animation.start();
     return () => {
       clearInterval(clock);
+      clearTimeout(refresh);
       animation.stop();
     };
-  }, [pulse]);
+  }, [pulse, reducedMotion, focused, compact]);
 
   const driver = role === 'driver';
 
@@ -46,7 +58,7 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm, paddingHorizontal: 3 }}>
         <View style={{ flex: 1, gap: 3 }}>
           <Text variant="caption" tone="muted">{greetingForHour(hour)}</Text>
-          <Text variant="subheading" tone="brand" numberOfLines={1}>
+          <Text variant="subheading" tone="brand">
             Welcome, {firstNameOf(name, fallback)}
           </Text>
         </View>
@@ -91,7 +103,7 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 20 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#FFFFFF' }} />
-            <Text variant="overline" tone="onBrand" style={{ fontSize: 10 }}>{driver ? 'DRIVX CAPTAIN' : 'YOUR DRIVX JOURNEY'}</Text>
+            <Text variant="overline" tone="onBrand" style={{ fontSize: 12 }}>{driver ? 'DRIVX CAPTAIN' : 'YOUR DRIVX JOURNEY'}</Text>
           </View>
           <Ionicons name="compass-outline" size={21} color="#FFFFFF" />
         </View>
@@ -110,7 +122,7 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
               {driver ? 'Go online to receive booking requests.' : 'Choose pickup and destination to see your fare.'}
             </Text>
           </View>
-          <Animated.View
+          {!compact ? <Animated.View
             style={{
               width: 42,
               height: 42,
@@ -125,12 +137,12 @@ export function MobileWelcomeHero({ name, fallback, role }: MobileWelcomeHeroPro
             }}
           >
             <Ionicons name={driver ? 'car-sport' : 'navigate'} size={20} color="#FFFFFF" />
-          </Animated.View>
+          </Animated.View> : null}
         </View>
 
         <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.24)' }} />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text variant="caption" tone="onBrand" style={{ fontSize: 12 }}>
+          <Text variant="caption" tone="onBrand" style={{ flex: 1 }}>
             {driver ? 'Trips · earnings · ratings' : 'Your car, driven by a verified professional'}
           </Text>
           <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />

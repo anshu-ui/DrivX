@@ -12,7 +12,7 @@
  * shown a made-up value. The route preview uses the device map provider.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, TextInput, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -66,10 +66,10 @@ import {
   useBookingOptions,
   useEnabledServiceCatalogue,
   useFareQuote,
-  useNowMs,
   type ScheduleSlot,
   type TripDraft,
 } from '../../features/customer/booking';
+import { useBookingClock } from '../../features/customer/useBookingClock';
 import { dateTime, money } from '../../features/customer/labels';
 import { callFunction } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
@@ -156,8 +156,9 @@ function Marker({ kind }: { kind: 'pickup' | 'dropoff' }) {
 export default function CustomerHome() {
   const theme = useTheme();
   const [entrance] = useState(() => new Animated.Value(0));
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const wide = width >= 1080;
+  const compactModes = width < 440 || fontScale > 1.25;
   const params = useLocalSearchParams<{ rebookBookingId?: string | string[]; preferredDriverBookingId?: string | string[] }>();
   const rebookBookingId = Array.isArray(params.rebookBookingId) ? params.rebookBookingId[0] : params.rebookBookingId;
   const requestedDriverBookingId = Array.isArray(params.preferredDriverBookingId)
@@ -316,7 +317,6 @@ export default function CustomerHome() {
   }, [initialSchedule, rebookBookingId, rebookAppliedId, rebookQuery.data, requestedDriverBookingId]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const nowMs = useNowMs(5_000);
   const places = savedPlaces.data ?? [];
   const optionResult = options.data;
   const services = optionResult && !optionResult.failed ? optionResult.options.services : [];
@@ -377,6 +377,7 @@ export default function CustomerHome() {
   const quote = useFareQuote(draft);
   const outcome = quote.data;
   const breakdown = outcome && !outcome.failed ? outcome.quote.breakdown : null;
+  const nowMs = useBookingClock(scheduledForMs, breakdown?.expiresAtMs ?? null);
   const normalizedCouponCode = couponCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
   const couponPreviewBusy = couponPreviewPendingIdentity === identity;
   const couponPreviewError = couponPreviewErrorState?.identity === identity ? couponPreviewErrorState.message : null;
@@ -447,7 +448,7 @@ export default function CustomerHome() {
 
   function chooseSlot(next: ScheduleSlot) {
     setSlot(next);
-    setScheduledForMs(scheduledEpochMs(next, nowMs));
+    setScheduledForMs(scheduledEpochMs(next, Date.now()));
     setScheduleNotice(null);
   }
 
@@ -605,7 +606,7 @@ export default function CustomerHome() {
           <Text variant="caption" tone="muted">Select a trip type, then add your pickup and destination.</Text>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: modeGap, padding: 5, borderRadius: theme.radius.xl, backgroundColor: theme.colors.surfaceMuted, borderWidth: 1, borderColor: theme.colors.border }}>
+        <View style={{ flexDirection: 'row', flexWrap: compactModes ? 'wrap' : 'nowrap', gap: modeGap, padding: 5, borderRadius: theme.radius.xl, backgroundColor: theme.colors.surfaceMuted, borderWidth: 1, borderColor: theme.colors.border }}>
           {modeSegments.map((mode) => {
             const enabledInCatalogue = visibleServiceIds.includes(mode.serviceId);
             const modeService = services.find((row) => row.id === mode.serviceId) ?? null;
@@ -635,13 +636,16 @@ export default function CustomerHome() {
                   setTierId(null);
                 }}
                 style={({ pressed }) => ({
-                  flex: 1,
+                  flexGrow: 1,
+                  flexShrink: 1,
+                  flexBasis: compactModes ? '46%' : 0,
                   minWidth: 0,
-                  minHeight: 78,
+                  minHeight: compactModes ? 54 : 78,
+                  flexDirection: compactModes ? 'row' : 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 6,
-                  paddingHorizontal: 3,
+                  paddingHorizontal: compactModes ? 6 : 3,
                   paddingVertical: 8,
                   borderRadius: theme.radius.lg,
                   backgroundColor: selected
@@ -663,8 +667,8 @@ export default function CustomerHome() {
                 <View style={{ width: 31, height: 31, borderRadius: 11, backgroundColor: selected ? 'rgba(255,255,255,0.12)' : theme.colors.primary, alignItems: 'center', justifyContent: 'center' }}>
                   <Ionicons name={mode.icon} size={17} color={theme.colors.onPrimary} />
                 </View>
-                <Text variant="caption" tone={selected ? 'default' : disabled ? 'faint' : 'brand'} numberOfLines={1} adjustsFontSizeToFit style={{ maxWidth: '100%', color: selected || hoveredMode === mode.key ? theme.colors.onPrimary : undefined, fontWeight: selected ? '700' : '600' }}>{mode.title}</Text>
-                {selected ? <View style={{ position: 'absolute', bottom: 4, width: 20, height: 2, borderRadius: 2, backgroundColor: theme.colors.primary }} /> : null}
+                <Text variant="caption" tone={selected ? 'default' : disabled ? 'faint' : 'brand'} style={{ flexShrink: 1, color: selected || hoveredMode === mode.key ? theme.colors.onPrimary : undefined, fontWeight: selected ? '700' : '600' }}>{mode.title}</Text>
+                {selected && !compactModes ? <View style={{ position: 'absolute', bottom: 4, width: 20, height: 2, borderRadius: 2, backgroundColor: theme.colors.primary }} /> : null}
               </Pressable>
             );
           })}
@@ -767,7 +771,7 @@ export default function CustomerHome() {
                 })}
               >
                 <Marker kind={end} />
-                <Text variant="bodyStrong" numberOfLines={1} style={{ flex: 1 }}>{value === 'Choose pickup' || value === 'Choose drop-off' ? fallback : value}</Text>
+                <Text variant="bodyStrong" style={{ flex: 1, minWidth: 0 }}>{value === 'Choose pickup' || value === 'Choose drop-off' ? fallback : value}</Text>
                 {end === 'dropoff' && tripDirection === 'round_trip'
                   ? <Ionicons name="return-down-back-outline" size={18} color={theme.colors.textBrand} />
                   : <Ionicons name="search-outline" size={18} color={theme.colors.textBrand} />}
@@ -817,11 +821,11 @@ export default function CustomerHome() {
                   }}
                 />
                 <Text variant="label" tone="muted">Car type</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.spacing.xs }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
                   {CAR_OPTIONS.map((option) => (
                     <Chip key={option.id} title={option.title} selected={carType === option.id} onPress={() => setCarType(option.id)} />
                   ))}
-                </ScrollView>
+                </View>
                 <Text variant="label" tone="muted">Transmission</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
                   {TRANSMISSION_OPTIONS.map((option) => (
@@ -898,7 +902,7 @@ export default function CustomerHome() {
                     <SelectBox
                       label="Pickup date & time"
                       value={startLabel}
-                      valueNumberOfLines={2}
+                      valueNumberOfLines={0}
                       valueSize="prominent"
                       outlined
                       style={{ minHeight: 72 }}
@@ -930,7 +934,7 @@ export default function CustomerHome() {
                             : `${chosenTier.hours} hours (${chosenTier.includedKilometers} km included)`
                           : 'By distance'
                       }
-                      valueNumberOfLines={2}
+                      valueNumberOfLines={0}
                       valueSize="prominent"
                       outlined
                       style={{ minHeight: 72 }}
@@ -1121,19 +1125,22 @@ export default function CustomerHome() {
                         accessibilityRole="button"
                         accessibilityState={{ expanded: gstDetailsOpen }}
                         onPress={() => { setGstDetailsOpen((open) => !open); setGstDetailsError(null); }}
-                        style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm }}
+                        style={{ minHeight: 48, gap: theme.spacing.xs }}
                       >
-                        <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                          <Ionicons name="receipt-outline" size={20} color={theme.colors.onPrimary} />
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+                          <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
+                            <Ionicons name="receipt-outline" size={20} color={theme.colors.onPrimary} />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                            <Text variant="label" tone="brand">Business invoice details</Text>
+                            {!compactModes ? <Text variant="caption" tone="muted">Optional · Add a GSTIN for your business invoice.</Text> : null}
+                          </View>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                            <Text variant="caption" tone="brand">{gstDetailsOpen ? 'Hide' : 'Add'}</Text>
+                            <Ionicons name={gstDetailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.primary} />
+                          </View>
                         </View>
-                        <View style={{ flex: 1, gap: 3 }}>
-                          <Text variant="label" tone="brand">Business invoice details</Text>
-                          <Text variant="caption" tone="muted">Optional · Add a GSTIN for your business invoice.</Text>
-                        </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                          <Text variant="caption" tone="brand">{gstDetailsOpen ? 'Hide' : 'Add'}</Text>
-                          <Ionicons name={gstDetailsOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.primary} />
-                        </View>
+                        {compactModes ? <Text variant="caption" tone="muted">Optional · Add a GSTIN for your business invoice.</Text> : null}
                       </Pressable>
                       {gstDetailsOpen ? <View style={{ gap: theme.spacing.sm }}>
                         <View style={{ gap: 6 }}>
@@ -1445,7 +1452,6 @@ export default function CustomerHome() {
       {pickupTimeOpen ? (
         <PickupTimeWheelModal
           initialEpochMs={scheduledForMs}
-          nowMs={nowMs}
           onClose={() => setPickupTimeOpen(false)}
           onConfirm={(next) => {
             chooseSlot(next);

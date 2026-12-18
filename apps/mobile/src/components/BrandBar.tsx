@@ -29,8 +29,8 @@ export function BrandBar({ tagline, right }: { tagline: string; right?: React.Re
       }}
     >
       {website ? (
-        <View style={{ gap: 3 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+        <View style={{ gap: 3, flexShrink: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.spacing.sm }}>
             <Image
               source={require('../../assets/drivx-horizontal-lockup.png')}
               style={{ width: 132, height: 35 }}
@@ -42,8 +42,7 @@ export function BrandBar({ tagline, right }: { tagline: string; right?: React.Re
           <Text
             variant="overline"
             tone="muted"
-            style={{ fontSize: theme.fontSize.xs - 2, letterSpacing: 1.4 }}
-            numberOfLines={1}
+            style={{ fontSize: theme.fontSize.xs, letterSpacing: 1.1 }}
           >
             {tagline.toUpperCase()}
           </Text>
@@ -51,8 +50,8 @@ export function BrandBar({ tagline, right }: { tagline: string; right?: React.Re
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
           <BrandMark />
-          <View style={{ gap: 2 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs }}>
+          <View style={{ gap: 2, flexShrink: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.spacing.xs }}>
               <Text variant="title" tone="brand" style={{ fontWeight: '800', letterSpacing: -0.8 }}>
                 DrivX.
               </Text>
@@ -61,8 +60,7 @@ export function BrandBar({ tagline, right }: { tagline: string; right?: React.Re
             <Text
               variant="overline"
               tone="muted"
-              style={{ fontSize: theme.fontSize.xs - 2, letterSpacing: 1.4 }}
-              numberOfLines={1}
+              style={{ fontSize: theme.fontSize.xs, letterSpacing: 1.1 }}
             >
               {tagline.toUpperCase()}
             </Text>

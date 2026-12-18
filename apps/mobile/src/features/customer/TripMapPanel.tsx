@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import { createElement, useCallback, useEffect, useRef } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useRef } from 'react';
 import { AppleMaps, GoogleMaps } from 'expo-maps';
 import { Platform, View } from 'react-native';
 import { Card, Text, useTheme } from '@drivx/ui';
@@ -45,7 +45,7 @@ export function TripMapPanel({
   const stopPoints = stops.map(coordinates).filter((point) => point !== null);
   const driverPoint = driverFix ? { latitude: driverFix.lat, longitude: driverFix.lng } : null;
   const customerPoint = customerFix ? { latitude: customerFix.lat, longitude: customerFix.lng } : null;
-  const routeCoordinates = decodePolyline(routePolyline);
+  const routeCoordinates = useMemo(() => decodePolyline(routePolyline), [routePolyline]);
   const polylines = routeCoordinates.length > 1
     ? [{ id: 'trip-route', coordinates: routeCoordinates, color: theme.colors.primary, width: 6 }]
     : [];

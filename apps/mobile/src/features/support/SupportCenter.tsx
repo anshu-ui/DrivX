@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Linking, Pressable, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   Button,
@@ -8,6 +9,7 @@ import {
   Screen,
   ScreenHeader,
   Text,
+  useReducedMotion,
   useTheme,
 } from '@drivx/ui';
 import { CUSTOMER_CARE_CONTACTS } from '@drivx/domain';
@@ -27,6 +29,8 @@ function greeting(language: 'en' | 'hi'): string {
 
 export function SupportCenter({ role }: { role: LegalRole }) {
   const theme = useTheme();
+  const focused = useIsFocused();
+  const reducedMotion = useReducedMotion();
   const { user } = useSession();
   const ticketRole = role === 'driver' ? 'driver' : 'customer';
   const tickets = useMyTickets(ticketRole);
@@ -41,13 +45,17 @@ export function SupportCenter({ role }: { role: LegalRole }) {
   const [whatsappPulse] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    if (!focused || reducedMotion) {
+      whatsappPulse.setValue(0);
+      return undefined;
+    }
     const pulse = Animated.loop(Animated.sequence([
       Animated.timing(whatsappPulse, { toValue: 1, duration: 1350, useNativeDriver: true }),
       Animated.timing(whatsappPulse, { toValue: 0, duration: 1350, useNativeDriver: true }),
     ]));
     pulse.start();
     return () => pulse.stop();
-  }, [whatsappPulse]);
+  }, [whatsappPulse, focused, reducedMotion]);
 
   const activeTicket = (tickets.data ?? []).find((ticket) => ACTIVE_STATUSES.has(ticket.status)) ?? null;
   const selectedTicket = selectedTicketId

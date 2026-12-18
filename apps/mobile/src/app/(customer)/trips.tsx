@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { Linking, Pressable, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -34,14 +34,18 @@ function SummaryTile({
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 440 || fontScale > 1.25;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
       onPress={onPress}
       style={({ pressed }) => ({
-        flex: 1,
-        minWidth: 96,
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: compact ? '44%' : 0,
+        minWidth: 0,
         padding: theme.spacing.md,
         gap: theme.spacing.sm,
         borderRadius: theme.radius.lg,
@@ -55,7 +59,7 @@ function SummaryTile({
         <Ionicons name={icon} size={18} color={selected ? theme.colors.onPrimary : theme.colors.textMuted} />
         <Text variant="heading" tone="brand" style={selected ? { color: theme.colors.onPrimary } : undefined}>{value}</Text>
       </View>
-      <Text variant="overline" tone="muted" numberOfLines={1} style={selected ? { color: theme.colors.onPrimary } : undefined}>{label}</Text>
+      <Text variant="overline" tone="muted" style={selected ? { color: theme.colors.onPrimary } : undefined}>{label}</Text>
     </Pressable>
   );
 }
@@ -117,8 +121,8 @@ function TripRow({ booking }: { booking: BookingView }) {
             <View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: theme.colors.textMuted }} />
           </View>
           <View style={{ flex: 1, gap: theme.spacing.sm }}>
-            <Text variant="body" tone="brand" numberOfLines={2}>{addressLine(booking.pickup)}</Text>
-            <Text variant="body" tone="brand" numberOfLines={2}>{addressLine(booking.destination)}</Text>
+            <Text variant="body" tone="brand">{addressLine(booking.pickup)}</Text>
+            <Text variant="body" tone="brand">{addressLine(booking.destination)}</Text>
           </View>
         </View>
 
@@ -128,8 +132,8 @@ function TripRow({ booking }: { booking: BookingView }) {
               <Ionicons name="person-outline" size={17} color={theme.colors.onPrimary} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text variant="label" tone="brand" numberOfLines={1}>{driverName ?? 'Driver assigned'}</Text>
-              <Text variant="overline" tone="muted" numberOfLines={1}>{vehicle || 'Open trip for driver details'}</Text>
+              <Text variant="label" tone="brand">{driverName ?? 'Driver assigned'}</Text>
+              <Text variant="overline" tone="muted">{vehicle || 'Open trip for driver details'}</Text>
             </View>
             {booking.driver?.phoneE164 ? (
               <Pressable
