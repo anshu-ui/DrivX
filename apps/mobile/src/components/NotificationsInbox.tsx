@@ -66,7 +66,7 @@ export function NotificationsInbox({
             backgroundColor: theme.colors.primarySoft,
           }}
         >
-          <Ionicons name="notifications-outline" size={21} color={theme.colors.onPrimary} />
+          <Ionicons name="notifications-outline" size={21} color={theme.colors.primaryInk} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="subheading" tone="brand">Notifications</Text>
@@ -117,7 +117,7 @@ export function NotificationsInbox({
           >
             <View style={{ minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
               <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                <Ionicons name="notifications-outline" size={20} color={theme.colors.onPrimary} />
+                <Ionicons name="notifications-outline" size={20} color={theme.colors.primaryInk} />
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text variant="bodyStrong" tone="brand">Notifications</Text>
@@ -136,7 +136,7 @@ export function NotificationsInbox({
 
             {error ? (
               <View style={{ margin: 16, borderRadius: theme.radius.md, padding: theme.spacing.md, backgroundColor: theme.colors.dangerSoft }}>
-                <Text variant="caption" style={{ color: theme.colors.onPrimary }}>{error}</Text>
+                <Text variant="caption" style={{ color: theme.colors.danger }}>{error}</Text>
               </View>
             ) : null}
 

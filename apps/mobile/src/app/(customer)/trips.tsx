@@ -129,7 +129,7 @@ function TripRow({ booking }: { booking: BookingView }) {
         {(driverName || booking.assignedDriverUid) ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceMuted }}>
             <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-              <Ionicons name="person-outline" size={17} color={theme.colors.onPrimary} />
+              <Ionicons name="person-outline" size={17} color={theme.colors.primaryInk} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text variant="label" tone="brand">{driverName ?? 'Driver assigned'}</Text>
@@ -152,8 +152,8 @@ function TripRow({ booking }: { booking: BookingView }) {
         {booking.preferredDriverName && !booking.assignedDriverUid &&
         (booking.status === 'requested' || booking.status === 'searching_driver') ? (
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.xs, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.primarySoft }}>
-            <Ionicons name="repeat-outline" size={16} color={theme.colors.onPrimary} />
-            <Text variant="caption" tone="default" style={{ flex: 1, color: theme.colors.onPrimary }}>
+            <Ionicons name="repeat-outline" size={16} color={theme.colors.primaryInk} />
+            <Text variant="caption" tone="default" style={{ flex: 1, color: theme.colors.primaryInk }}>
               Requesting {booking.preferredDriverName} first. If unavailable, we’ll find another eligible driver.
             </Text>
           </View>
@@ -318,7 +318,7 @@ export default function CustomerTrips() {
           ) : summary.total === 0 ? (
             <Card tone="raised" style={{ alignItems: 'center', gap: theme.spacing.sm, paddingVertical: theme.spacing.xl }}>
               <View style={{ width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                <Ionicons name="car-outline" size={25} color={theme.colors.onPrimary} />
+                <Ionicons name="car-outline" size={25} color={theme.colors.primaryInk} />
               </View>
               <Text variant="heading" tone="brand">Your next trip starts here</Text>
               <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>

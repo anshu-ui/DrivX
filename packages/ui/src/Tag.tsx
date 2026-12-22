@@ -29,10 +29,10 @@ export function Tag({
   const onBrand = tone === 'onBrand';
 
   const colors = {
-    success: { bg: theme.colors.successSoft, fg: theme.colors.onPrimary, border: 'transparent' },
+    success: { bg: theme.colors.successSoft, fg: theme.statusInk.success, border: 'transparent' },
     neutral: { bg: theme.colors.surfaceMuted, fg: theme.colors.textFaint, border: theme.colors.border },
     onBrand: {
-      bg: theme.colors.primarySoft,
+      bg: theme.colors.primary,
       fg: theme.colors.onPrimary,
       border: 'transparent',
     },

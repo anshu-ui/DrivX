@@ -14,10 +14,10 @@ export function StatusPill({ label, tone = 'neutral' }: { label: string; tone?: 
   const colors = {
     neutral: { bg: theme.colors.surfaceMuted, fg: theme.statusInk.neutral },
     brand: { bg: theme.colors.surfaceBrand, fg: theme.colors.textOnBrand },
-    info: { bg: theme.colors.infoSoft, fg: theme.colors.onPrimary },
-    success: { bg: theme.colors.successSoft, fg: theme.colors.onPrimary },
-    warning: { bg: theme.colors.warningSoft, fg: theme.colors.onPrimary },
-    danger: { bg: theme.colors.dangerSoft, fg: theme.colors.onPrimary },
+    info: { bg: theme.colors.infoSoft, fg: theme.statusInk.info },
+    success: { bg: theme.colors.successSoft, fg: theme.statusInk.success },
+    warning: { bg: theme.colors.warningSoft, fg: theme.statusInk.warning },
+    danger: { bg: theme.colors.dangerSoft, fg: theme.statusInk.danger },
   }[tone];
 
   return (

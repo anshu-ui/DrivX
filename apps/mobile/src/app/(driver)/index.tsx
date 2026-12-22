@@ -184,7 +184,7 @@ export default function DriverHome() {
             ] as const).map((item) => (
               <View key={item.label} style={{ flexGrow: 1, flexShrink: 1, flexBasis: compactStats ? '44%' : 0, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
                 <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                  <Ionicons name={item.icon} size={14} color={theme.colors.onPrimary} />
+                  <Ionicons name={item.icon} size={14} color={theme.colors.primaryInk} />
                 </View>
                 <Text variant="caption" tone="muted">{item.label}</Text>
                 <Text variant="subheading" tone="brand">{item.value}</Text>
@@ -206,8 +206,8 @@ export default function DriverHome() {
             />
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, borderRadius: theme.radius.md, backgroundColor: online ? theme.colors.primarySoft : theme.colors.surfaceMuted, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs }}>
-            <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? theme.colors.onPrimary : '#94A3B8', opacity: online ? livePulse : 1, transform: [{ scale: online ? livePulse.interpolate({ inputRange: [0.45, 1], outputRange: [0.85, 1.25] }) : 1 }] }} />
-            <Text variant="caption" tone={online ? 'default' : 'muted'} style={online ? { color: theme.colors.onPrimary } : undefined}>
+            <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? theme.colors.primaryInk : '#94A3B8', opacity: online ? livePulse : 1, transform: [{ scale: online ? livePulse.interpolate({ inputRange: [0.45, 1], outputRange: [0.85, 1.25] }) : 1 }] }} />
+            <Text variant="caption" tone={online ? 'default' : 'muted'} style={online ? { color: theme.colors.primaryInk } : undefined}>
               {online ? `${offers.data?.length ?? 0} trip offers · live refresh` : 'Offers appear here when you go online'}
             </Text>
           </View>
@@ -292,21 +292,21 @@ export default function DriverHome() {
                   <Text variant="label" tone="brand">Customer fare estimate · incl. GST</Text>
                   <Text variant="label" tone="brand">{formatINR(offer.estimate.totalPaise)}</Text>
                 </View>
-                <View style={{ borderRadius: theme.radius.sm, backgroundColor: theme.colors.surface, borderWidth: theme.borderWidth.thin, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
+                <View style={{ borderRadius: theme.radius.sm, backgroundColor: theme.colors.primary, borderWidth: theme.borderWidth.thin, borderColor: theme.colors.primary, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
                   {offer.estimatedDriverNetPaise !== null ? (
                     <>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
-                        <Text variant="bodyStrong" tone="brand">Estimated amount you keep</Text>
-                        <Text variant="bodyStrong" tone="brand">{formatINR(offer.estimatedDriverNetPaise)}</Text>
+                        <Text variant="bodyStrong" tone="onBrand">Estimated amount you keep</Text>
+                        <Text variant="bodyStrong" tone="onBrand">{formatINR(offer.estimatedDriverNetPaise)}</Text>
                       </View>
-                      <Text variant="caption" tone="muted">
+                      <Text variant="caption" tone="onBrand">
                         Fare GST {money(offer.estimate.taxPaise)} · DrivX commission + GST {offer.estimatedCommissionPaise === null || offer.estimatedCommissionGstPaise === null
                           ? 'unavailable'
                           : money(offer.estimatedCommissionPaise + offer.estimatedCommissionGstPaise)}
                       </Text>
                     </>
                   ) : (
-                    <Text variant="caption" tone="muted">Estimated payout is unavailable until the saved commission terms can be read.</Text>
+                    <Text variant="caption" tone="onBrand">Estimated payout is unavailable until the saved commission terms can be read.</Text>
                   )}
                 </View>
                 {offer.estimatedDistanceMeters !== null ? (

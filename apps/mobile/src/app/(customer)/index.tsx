@@ -547,7 +547,7 @@ export default function CustomerHome() {
             <Card tone="raised" style={{ gap: theme.spacing.sm, borderColor: theme.colors.borderFocus }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
                 <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                  <Ionicons name="repeat-outline" size={20} color={theme.colors.onPrimary} />
+                  <Ionicons name="repeat-outline" size={20} color={theme.colors.primaryInk} />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text variant="label" tone="brand">Previous trip loaded</Text>
@@ -580,11 +580,11 @@ export default function CustomerHome() {
                   <Ionicons
                     name={preferredDriverBookingId === rebookQuery.data.booking.id ? 'checkmark-circle' : 'person-circle-outline'}
                     size={22}
-                    color={preferredDriverBookingId === rebookQuery.data.booking.id ? theme.colors.onPrimary : theme.colors.primary}
+                    color={theme.colors.primaryInk}
                   />
                   <View style={{ flex: 1 }}>
-                    <Text variant="label" tone="brand" style={preferredDriverBookingId === rebookQuery.data.booking.id ? { color: theme.colors.onPrimary } : undefined}>Request {rebookQuery.data.booking.driver?.fullName ?? 'the same driver'} first</Text>
-                    <Text variant="caption" tone="muted" style={preferredDriverBookingId === rebookQuery.data.booking.id ? { color: theme.colors.onPrimary } : undefined}>We’ll search for another eligible driver if they’re unavailable.</Text>
+                    <Text variant="label" tone="brand" style={preferredDriverBookingId === rebookQuery.data.booking.id ? { color: theme.colors.primaryInk } : undefined}>Request {rebookQuery.data.booking.driver?.fullName ?? 'the same driver'} first</Text>
+                    <Text variant="caption" tone="muted" style={preferredDriverBookingId === rebookQuery.data.booking.id ? { color: theme.colors.primaryInk } : undefined}>We’ll search for another eligible driver if they’re unavailable.</Text>
                   </View>
                 </Pressable>
               ) : (
@@ -803,7 +803,7 @@ export default function CustomerHome() {
             >
               <SectionCard
                 title="Vehicle details"
-                icon={<Ionicons name="car-outline" size={16} color={theme.colors.onPrimary} />}
+                icon={<Ionicons name="car-outline" size={16} color={theme.colors.primaryInk} />}
               >
                 <Text variant="caption" tone="muted">Tell your driver which car to expect.</Text>
                 <TextInput
@@ -836,7 +836,7 @@ export default function CustomerHome() {
 
               <SectionCard
                 title="Trip itinerary"
-                icon={<Ionicons name="location" size={16} color={theme.colors.onPrimary} />}
+                icon={<Ionicons name="location" size={16} color={theme.colors.primaryInk} />}
                 action={tripDirection === 'round_trip' ? undefined :
                   <HeaderAction
                     label="Swap"
@@ -982,7 +982,7 @@ export default function CustomerHome() {
 
               <SectionCard
                 title="DrivX fare estimate"
-                icon={<Ionicons name="receipt-outline" size={16} color={theme.colors.onPrimary} />}
+                icon={<Ionicons name="receipt-outline" size={16} color={theme.colors.primaryInk} />}
                 action={
                   breakdown ? (
                     <HeaderAction
@@ -1129,7 +1129,7 @@ export default function CustomerHome() {
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
                           <View style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.primarySoft }}>
-                            <Ionicons name="receipt-outline" size={20} color={theme.colors.onPrimary} />
+                            <Ionicons name="receipt-outline" size={20} color={theme.colors.primaryInk} />
                           </View>
                           <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                             <Text variant="label" tone="brand">Business invoice details</Text>

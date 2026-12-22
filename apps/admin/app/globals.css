@@ -357,3 +357,8 @@ input, select, textarea, button { font: inherit; }
 @media (max-width: 360px) {
   .console-kpis { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Filled accent controls need a readable foreground even when a caller omits it. */
+:where(.bg-accent:not(:disabled)) {
+  color: var(--dx-text-on-brand);
+}
