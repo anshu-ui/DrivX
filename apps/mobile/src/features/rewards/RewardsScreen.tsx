@@ -5,6 +5,7 @@ import { Button, Card, Field, Screen, ScreenHeader, StateView, Text, useTheme } 
 import { callFunction } from '@drivx/firebase-client';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
+import { normalizeReferralCode } from './referralCode';
 
 type RewardRole = 'customer' | 'driver';
 type RewardLedger = { id: string; type?: string; amountPaise?: number; points?: number; reason?: string; bookingId?: string; expiresAtMs?: number };
@@ -12,7 +13,7 @@ type Rewards = {
   account: { customerReferralCode: string | null; driverReferralCode: string | null; walletPaise: number; milesPoints: number; lifetimeMilesPoints: number; customerTrips: number; driverTrips: number; rewardPayablePaise: number; qualifiedDriverReferrals: number; badges: string[] };
   referral: { status?: string; code?: string; referrerUid?: string } | null;
   driver: { ratingAverage: number; ratingCount: number; verificationStatus: string } | null;
-  rules: { enabled: boolean; customerReferralCreditPaise: number; customerReferralMinimumFarePaise: number; creditExpiryDays: number; milesPer100Rupees: number; milesPaisePer100Points: number; driverTripsFirstMilestone: number; driverFirstMilestonePaise: number; driverTripsSecondMilestone: number; driverSecondMilestonePaise: number; driverMilestoneWindowDays: number; driverMinimumRating: number; driverMinimumRatings: number };
+  rules: { enabled: boolean; customerReferralEnabled: boolean; driverReferralEnabled: boolean; customerReferralCreditPaise: number; customerReferralMinimumFarePaise: number; creditExpiryDays: number; milesPer100Rupees: number; milesPaisePer100Points: number; driverTripsFirstMilestone: number; driverFirstMilestonePaise: number; driverTripsSecondMilestone: number; driverSecondMilestonePaise: number; driverMilestoneWindowDays: number; driverMinimumRating: number; driverMinimumRatings: number };
   payoutRequest: { status: string; amountPaise: number; accountLast4: string; reason: string; createdAtMs: number } | null;
   ledger: RewardLedger[];
 };
@@ -35,6 +36,7 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [claimFeedback, setClaimFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [payoutAmount, setPayoutAmount] = useState('');
   const [accountHolder, setAccountHolder] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
@@ -50,12 +52,29 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
     await Share.share({ message: `Join me on DrivX. Use my invite code ${ownCode} to get started. ${reward} unlock after eligible completed trips.` });
   };
   const claim = async () => {
-    setBusy(true); setFeedback(null);
+    const normalized = normalizeReferralCode(code);
+    if (!normalized) {
+      setClaimFeedback({ kind: 'error', message: 'Enter a valid referral code using letters and numbers.' });
+      return;
+    }
+    setBusy(true); setClaimFeedback(null);
     try {
       const functionName = role === 'driver' ? 'claimDriverReferralCode' : 'claimReferralCode';
-      await callFunction<{ code: string }, { ok: boolean }>(firebase(), functionName, { code: code.trim() });
-      setCode(''); setFeedback('Referral code saved. Rewards unlock after the qualifying trips are completed.'); await refresh();
-    } catch (caught) { setFeedback(caught instanceof Error ? caught.message : 'Referral code could not be applied.'); }
+      await callFunction<{ code: string }, { ok: boolean }>(firebase(), functionName, { code: normalized });
+      setCode('');
+      setClaimFeedback({ kind: 'success', message: 'Referral code saved. Rewards unlock after the qualifying trips are completed.' });
+      await refresh();
+    } catch (caught) {
+      // A response can be lost after the server saves the code. Check the
+      // account before asking the driver or customer to submit it again.
+      const refreshed = await refresh();
+      if (refreshed.data?.referral?.code === normalized) {
+        setCode('');
+        setClaimFeedback({ kind: 'success', message: 'Referral code saved. Rewards unlock after the qualifying trips are completed.' });
+      } else {
+        setClaimFeedback({ kind: 'error', message: caught instanceof Error ? caught.message : 'Referral code could not be applied. Please try again.' });
+      }
+    }
     finally { setBusy(false); }
   };
   const requestPayout = async () => {
@@ -78,6 +97,25 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
   if (error && !data) return <Screen><StateView kind="error" title="Rewards unavailable" message={error} actionLabel="Try again" onAction={() => void refresh()} /></Screen>;
   if (!data) return null;
   const { account, rules } = data;
+  const referralsEnabled = rules.enabled && (role === 'driver' ? rules.driverReferralEnabled : rules.customerReferralEnabled);
+  const completedTrips = role === 'driver' ? account.driverTrips : account.customerTrips;
+  const referralEntry = (
+    <Card style={{ gap: theme.spacing.md }}>
+      <Text variant="subheading" tone="brand">Have a friend’s code?</Text>
+      {data.referral ? (
+        <Text variant="caption" tone="success">Code {data.referral.code ?? '—'} · {readable(data.referral.status ?? 'pending')}</Text>
+      ) : !referralsEnabled ? (
+        <Text variant="caption" tone="muted">Referral codes are currently paused.</Text>
+      ) : completedTrips > 0 ? (
+        <Text variant="caption" tone="muted">Referral codes must be applied before your first completed trip.</Text>
+      ) : <>
+        <Text variant="caption" tone="muted">Enter your friend’s {role === 'driver' ? 'driver referral' : 'referral'} code before your first completed trip.</Text>
+        <Field label="Referral code" value={code} onChangeText={(value) => { setCode(value); setClaimFeedback(null); }} autoCapitalize="characters" autoCorrect={false} maxLength={40} editable={!busy} />
+        <Button label="Apply code" onPress={() => void claim()} loading={busy} disabled={!code.trim() || busy} fullWidth />
+      </>}
+      {claimFeedback ? <Text variant="caption" tone={claimFeedback.kind === 'success' ? 'success' : 'danger'} accessibilityRole="alert">{claimFeedback.message}</Text> : null}
+    </Card>
+  );
 
   return <Screen>
     <ScreenHeader eyebrow="DRIVX REWARDS CLUB" title={role === 'driver' ? 'Captain rewards' : 'Your rewards'} subtitle={role === 'driver' ? 'Trips, milestones and referral rewards in one place.' : 'Invite friends, collect Miles and use eligible credits on a booking.'} />
@@ -98,13 +136,7 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
         <Button label="Share invite" onPress={() => void invite()} fullWidth />
         <Text variant="caption" tone="faint">No self-referrals or duplicate accounts. Credits expire after {rules.creditExpiryDays} days and cannot be withdrawn.</Text>
       </Card>
-      <Card style={{ gap: theme.spacing.md }}>
-        <Text variant="subheading" tone="brand">Have a friend’s code?</Text>
-        <Text variant="caption" tone="muted">Apply before your first completed trip.</Text>
-        <Field label="Referral code" value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} />
-        <Button label="Apply code" onPress={() => void claim()} loading={busy} disabled={!code.trim()} />
-        {data.referral ? <Text variant="caption" tone="success">Code {data.referral.code} · {readable(data.referral.status ?? 'pending')}</Text> : null}
-      </Card>
+      {referralEntry}
       <Card tone="inset" style={{ gap: theme.spacing.xs }}><Text variant="label" tone="brand">How DrivX Miles work</Text><Text variant="caption" tone="muted">Earn {rules.milesPer100Rupees} points per ₹100 on completed bookings. {Math.round(rules.milesPaisePer100Points / 100)} points = ₹{(rules.milesPaisePer100Points / 100).toFixed(0)} booking credit. Redeem at checkout when enabled.</Text></Card>
     </> : <>
       <Card tone="brand" style={{ gap: theme.spacing.md }}>
@@ -118,6 +150,7 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
         <Button label="Share driver invite" onPress={() => void invite()} fullWidth />
         <Text variant="caption" tone="faint">Milestone reward requires approved identity, at least {rules.driverMinimumRatings} ratings averaging {rules.driverMinimumRating.toFixed(1)} or higher, and no serious safety hold.</Text>
       </Card>
+      {referralEntry}
       <Card style={{ gap: theme.spacing.sm }}><Text variant="subheading" tone="brand">Your progress</Text><Text variant="body">{account.driverTrips} completed trips · {account.qualifiedDriverReferrals} qualified referrals</Text><Text variant="caption" tone="muted">Next milestone: {rules.driverTripsFirstMilestone} trips → {money(rules.driverFirstMilestonePaise)}; then {rules.driverTripsSecondMilestone} trips → {money(rules.driverSecondMilestonePaise)}.</Text>{account.badges.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>{account.badges.map((badge) => <Text key={badge} variant="caption" tone="primary">✦ {readable(badge)}</Text>)}</View> : <Text variant="caption" tone="faint">Trip badges appear as milestones are reached.</Text>}</Card>
       <Card style={{ gap: theme.spacing.md }}>
         <Text variant="subheading" tone="brand">Request a reward payout</Text>

@@ -22,7 +22,7 @@ import {
   readCommissionSnapshot,
   type FareBreakdown,
 } from '@drivx/domain';
-import { callFunction, FunctionCallError, type FirebaseClients } from '@drivx/firebase-client';
+import { callFunction, FunctionCallError, toEpochMs, type FirebaseClients } from '@drivx/firebase-client';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
 import { safeHeadingDegrees, safeSpeedMps } from '../../lib/locationTelemetry';
@@ -35,6 +35,7 @@ export type DriverOffer = {
   bookingReference: string;
   pickup: string;
   destination: string;
+  scheduledForMs: number | null;
   estimate: FareBreakdown | null;
   estimatedDistanceMeters: number | null;
   estimatedDurationSeconds: number | null;
@@ -98,6 +99,7 @@ async function readOffers(clients: FirebaseClients, uid: string): Promise<Driver
         bookingReference: typeof trip.reference === 'string' ? trip.reference : bookingId,
         pickup: typeof pickup?.label === 'string' ? pickup.label : 'Pickup details unavailable',
         destination: typeof destination?.label === 'string' ? destination.label : 'Drop-off details unavailable',
+        scheduledForMs: toEpochMs(trip.scheduledForMs),
         estimate,
         estimatedDistanceMeters: Number.isFinite(estimatedDistanceMeters) ? estimatedDistanceMeters : null,
         estimatedDurationSeconds: Number.isFinite(estimatedDurationSeconds) ? estimatedDurationSeconds : null,

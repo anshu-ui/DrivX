@@ -21,6 +21,7 @@ import { RequireApproval } from '../../components/RequireApproval';
 import { BrandMark } from '../../components/BrandMark';
 import { MobileWelcomeHero } from '../../components/MobileWelcomeHero';
 import { SurfaceSwitch } from '../../components/SurfaceSwitch';
+import { formatOfferPickupTime } from '../../features/driver/offerPickupTime';
 import {
   driverDispatchError,
   useAcceptDutyTerms,
@@ -274,6 +275,10 @@ export default function DriverHome() {
         {dutyTermsAccepted && offers.data?.map((offer) => (
           <Card key={offer.id} style={{ gap: theme.spacing.sm }}>
             <Text variant="overline" tone="primary">NEW TRIP · {offer.bookingReference}</Text>
+            <View style={{ borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceMuted, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
+              <Text variant="label" tone="muted">Pickup time · IST</Text>
+              <Text variant="bodyStrong" tone="default">{formatOfferPickupTime(offer.scheduledForMs)}</Text>
+            </View>
             <Text variant="bodyStrong" tone="default">{offer.pickup} → {offer.destination}</Text>
             <Text variant="caption" tone="muted">
               Pickup {offer.distanceToPickupMeters === null
