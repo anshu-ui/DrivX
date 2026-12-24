@@ -18,7 +18,7 @@ import { requireCustomer, requireDriver, type Caller } from '../lib/guards';
 import { deliverInbox } from '../lib/notify';
 import { checkTripOtpInTransaction, consumeTripOtp, ensureTripOtp, wrongTripOtp, type TripOtpPurpose } from '../lib/otp';
 import { asRule, meteredTrip } from '../lib/pricing';
-import { billableCompletion, configuredCommissionTerms } from '../lib/dues';
+import { billableCompletion, configuredCommissionTerms, indiaSettlementDay } from '../lib/dues';
 
 /**
  * The trip itself, from the code at pickup to the bill at the drop.
@@ -752,9 +752,13 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
 
   const bookingDoc = db().doc(bookingRefPath(input.bookingId));
   const summaryDoc = db().doc(`${COLLECTIONS.tripSummaries}/${input.bookingId}`);
+  const commissionDueDoc = db().doc(`driverProfiles/${caller.uid}/dues/${billable.due.dueId}`);
 
   await db().runTransaction(async (tx) => {
-    const current = booking.businessAccountId ? await tx.get(bookingDoc) : null;
+    const [current, existingCommissionDue] = await Promise.all([
+      booking.businessAccountId ? tx.get(bookingDoc) : Promise.resolve(null),
+      tx.get(commissionDueDoc),
+    ]);
     const settlement = current?.exists ? await readBusinessSettlement(tx, current.data() ?? {}, finalFare.totalPaise) : null;
     if (settlement) settlement.apply();
     tx.set(
@@ -814,6 +818,41 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
       },
       { merge: true },
     );
+
+    // Write the immutable trip commission in the same transaction as the
+    // completed receipt. That closes the cutoff race where dispatch could
+    // offer another booking before the Firestore commission trigger ran.
+    if (!existingCommissionDue.exists) {
+      const due = billable.due;
+      tx.create(commissionDueDoc, {
+        id: due.dueId,
+        driverUid: due.driverUid,
+        kind: due.kind,
+        title: due.title,
+        bookingId: due.bookingId,
+        ...(due.settlementDay ? { settlementDay: due.settlementDay } : {}),
+        currency: 'INR',
+        basePaise: due.basePaise,
+        rate: due.rate,
+        commissionablePaise: due.commissionablePaise,
+        gstRate: due.gstRate,
+        gstPaise: due.gstPaise,
+        fareTaxPaise: due.fareTaxPaise,
+        fareTaxRate: due.fareTaxRate,
+        ...(due.gstType ? { gstType: due.gstType } : {}),
+        tdsBasePaise: due.tdsBasePaise,
+        tdsRate: due.tdsRate,
+        tdsPaise: due.tdsPaise,
+        totalPaise: due.totalPaise,
+        status: 'unpaid',
+        method: null,
+        reference: null,
+        recordedByUid: null,
+        recordedAtMs: null,
+        createdAtMs: serverTimestamp(),
+        updatedAtMs: serverTimestamp(),
+      });
+    }
   });
 
   // OTR is assessed at start-OTP verification, but collected only after close.
@@ -835,7 +874,7 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
     try {
       await db().doc(`driverProfiles/${caller.uid}/dues/${dueId}`).create({
         id: dueId, driverUid: caller.uid, kind: 'late_arrival_penalty', title: 'Late start penalty',
-        bookingId: input.bookingId, currency: 'INR', basePaise: penaltyPaise, rate: null,
+        bookingId: input.bookingId, settlementDay: indiaSettlementDay(now), currency: 'INR', basePaise: penaltyPaise, rate: null,
         commissionablePaise: null, gstRate, gstPaise, totalPaise: penaltyPaise + gstPaise,
         fareTaxPaise: 0, tdsBasePaise: 0, tdsRate: 0, tdsPaise: 0,
         status: 'unpaid', method: null, reference: null, recordedByUid: null, recordedAtMs: null,
@@ -852,6 +891,32 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
     rtdb().ref(`activeBookings/${input.bookingId}`).remove(),
     rtdb().ref(`driverLocations/${caller.uid}`).remove(),
   ]);
+
+  // A completed assignment returns the driver to the duty state they chose
+  // before taking the trip. If Admin or another supported flow explicitly
+  // changed them to offline during the trip, preserve that decision.
+  const driverProfileRef = db().doc(`${COLLECTIONS.driverProfiles}/${caller.uid}`);
+  const restoredAvailability = await db().runTransaction(async (tx) => {
+    const profile = await tx.get(driverProfileRef);
+    if (!profile.exists || profile.get('availabilityState') !== 'on_assignment') return null;
+    const zoneId = typeof profile.get('zoneId') === 'string' ? String(profile.get('zoneId')) : null;
+    tx.update(driverProfileRef, {
+      availabilityState: 'online',
+      availabilitySinceMs: now,
+      updatedAtMs: serverTimestamp(),
+    });
+    return { zoneId };
+  });
+  if (restoredAvailability) {
+    await rtdb().ref(`presence/${caller.uid}`).set({
+      driverUid: caller.uid,
+      state: 'online',
+      zoneId: restoredAvailability.zoneId,
+      location: null,
+      updatedAtMs: now,
+      clientId: null,
+    });
+  }
 
   await writeEvent({
     bookingId: input.bookingId,

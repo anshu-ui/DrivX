@@ -20,7 +20,7 @@ import {
   type ServiceTypeId,
 } from '@drivx/domain';
 import { db, epochMs, rtdb, serverTimestamp } from './admin';
-import { totalOutstandingPaise } from './dues';
+import { blockingDriverDues, outstandingDues, totalOutstandingPaise } from './dues';
 import { queueInboxInTransaction } from './notify';
 import { measureRoute } from './routes';
 
@@ -224,13 +224,7 @@ export async function waitingDriversFor(
 /** What this driver owes, and whether they are already driving something. */
 export async function workFactsFor(driverUid: string): Promise<{ outstandingPaise: number; carryingBooking: boolean }> {
   const [dues, busy] = await Promise.all([
-    db()
-      .collection(COLLECTIONS.driverProfiles)
-      .doc(driverUid)
-      .collection(SUBCOLLECTIONS.driverDues)
-      .where('status', '==', 'unpaid')
-      .limit(10)
-      .get(),
+    outstandingDues(driverUid),
     db()
       .collection(COLLECTIONS.bookings)
       .where('assignedDriverUid', '==', driverUid)
@@ -240,9 +234,7 @@ export async function workFactsFor(driverUid: string): Promise<{ outstandingPais
   ]);
 
   return {
-    outstandingPaise: totalOutstandingPaise(
-      dues.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })),
-    ),
+    outstandingPaise: totalOutstandingPaise(blockingDriverDues(dues)),
     carryingBooking: !busy.empty,
   };
 }

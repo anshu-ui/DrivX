@@ -25,6 +25,7 @@ import { measureRoute } from '../lib/routes';
 import { driverRouteTarget } from '../lib/driverRouteTarget';
 import { queueInboxInTransaction } from '../lib/notify';
 import { refreshTripTracking } from '../lib/tripTracking';
+import { blockingDriverDues } from '../lib/dues';
 import { confirmArrivalForCaller } from './trip';
 import { observeDriverSpeed } from './speedSafety';
 import { failedPrecondition, notFound, parseInput, permissionDenied } from '../lib/errors';
@@ -859,7 +860,7 @@ export const manualAssign = onCall(CALLABLE_OPTIONS, async (request) => {
   const offersQuery = db().collection(`${bookingRefPath(input.bookingId)}/${SUBCOLLECTIONS.driverAssignments}`)
     .where('status', '==', 'offered').limit(10);
   const unpaidDuesQuery = db().collection(`${COLLECTIONS.driverProfiles}/${input.driverUid}/${SUBCOLLECTIONS.driverDues}`)
-    .where('status', '==', 'unpaid').limit(10);
+    .where('status', '==', 'unpaid');
   const busyBookingsQuery = db().collection(COLLECTIONS.bookings)
     .where('assignedDriverUid', '==', input.driverUid).where('status', 'in', [...DRIVER_ON_DUTY_STATUSES]).limit(1);
   const [existingOffer, otherOffer] = await Promise.all([assignmentRef.get(), offersQuery.get()]);
@@ -894,7 +895,9 @@ export const manualAssign = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!hasAcceptedDutyTerms({ dutyTermsVersion: typeof currentProfile.dutyTermsVersion === 'string' ? currentProfile.dutyTermsVersion : null })) {
       throw failedPrecondition('This driver must accept the current duty terms before receiving work.');
     }
-    if (!liveDues.empty) throw failedPrecondition('This driver now has outstanding dues; clear them before assignment.');
+    if (blockingDriverDues(liveDues.docs.map((due) => due.data())).length > 0) {
+      throw failedPrecondition('This driver now has outstanding dues; clear them before assignment.');
+    }
     if (!liveBusyBookings.empty) throw failedPrecondition('This driver has started another trip.');
     const pickup = (booking.pickup as { label?: string } | null)?.label ?? 'your pickup';
     const destination = (booking.destination as { label?: string } | null)?.label ?? 'the drop';

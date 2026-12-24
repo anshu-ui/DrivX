@@ -5,10 +5,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { Button, Card, Field, Screen, ScreenHeader, StateView, StatusPill, Text, useTheme } from '@drivx/ui';
 import { DOCUMENT_LABELS, formatINR, gstComponentsFor, type DocumentType, type GstType } from '@drivx/domain';
 import { useSession } from '../../features/auth/AuthProvider';
-import { useDriverDues, type DriverDueRow } from '../../features/driver/profile';
-import { payDriverDue } from '../../features/driver/payments';
+import { indiaDailySettlementCutoffReached, useDriverDues, useDriverProfile, type DriverDueRow } from '../../features/driver/profile';
+import { payDriverDue, prepareDailyDriverSettlement } from '../../features/driver/payments';
 import { submitDriverApplication } from '../../features/driver/onboarding';
-import { useDriverProfile } from '../../features/driver/profile';
 import {
   ownDocumentUrl,
   useDriverDocuments,
@@ -86,6 +85,7 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
   const theme = useTheme();
   const dues = useDriverDues();
   const [paying, setPaying] = useState(false);
+  const [payingDueId, setPayingDueId] = useState<string | null>(null);
   const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const onboardingDue = dues.rows.find((row) => row.id === 'onboarding_fee' && row.status !== 'paid');
@@ -108,6 +108,44 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
     const message = await submitDriverApplication();
     setSubmitting(false);
     setPaymentMessage(message);
+  }
+
+  async function payDue(row: DriverDueRow) {
+    if (payingDueId) return;
+    setPayingDueId(row.id);
+    setPaymentMessage(null);
+    const result = await payDriverDue(row.id);
+    setPayingDueId(null);
+    setPaymentMessage(result.ok
+      ? `Cashfree checkout opened for ${formatINR(result.amountPaise)}. Your balance updates after Cashfree confirms payment.`
+      : result.message);
+  }
+
+  async function payTodayAtEndOfDay() {
+    if (payingDueId) return;
+    setPayingDueId('daily-settlement');
+    setPaymentMessage(null);
+    const prepared = await prepareDailyDriverSettlement();
+    if (!prepared.ok) {
+      setPayingDueId(null);
+      setPaymentMessage(prepared.message);
+      return;
+    }
+    if (prepared.dueIds.length === 0) {
+      setPayingDueId(null);
+      setPaymentMessage('There is no unpaid balance for today.');
+      return;
+    }
+    if (prepared.dueIds.length > 1) {
+      setPayingDueId(null);
+      setPaymentMessage('Today has more than one settlement entry. Pay each listed settlement below; each amount is shown separately.');
+      return;
+    }
+    const result = await payDriverDue(prepared.dueIds[0]!);
+    setPayingDueId(null);
+    setPaymentMessage(result.ok
+      ? `Cashfree checkout opened for today’s total, ${formatINR(result.amountPaise)}. The ledger clears after Cashfree confirms payment.`
+      : result.message);
   }
 
   if (dues.loading) {
@@ -150,6 +188,15 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
 
   return (
     <Card tone="flat" style={{ gap: theme.spacing.sm }}>
+      <View style={{ borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceMuted, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
+        <Text variant="caption" tone="muted">Today’s unpaid DrivX balance</Text>
+        <Text variant="fare" tone="brand">{formatINR(dues.todayAccruedPaise)}</Text>
+        <Text variant="caption" tone="muted">
+          {indiaDailySettlementCutoffReached()
+            ? 'Pay the day’s settlement now to resume new bookings.'
+            : 'Pay an individual trip when you want, or pay whatever remains together at 10 PM IST.'}
+        </Text>
+      </View>
       <View
         style={{
           flexDirection: 'row',
@@ -161,7 +208,9 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
         <Text variant="bodyStrong" tone="default">
           Your dues
         </Text>
-        {dues.outstandingPaise > 0 ? (
+        {dues.todayAccruedPaise > 0 && !indiaDailySettlementCutoffReached() ? (
+          <StatusPill label={`today ${formatINR(dues.todayAccruedPaise)}`} tone="info" />
+        ) : dues.outstandingPaise > 0 ? (
           <StatusPill label={`to pay ${formatINR(dues.outstandingPaise)}`} tone="warning" />
         ) : (
           <StatusPill label="all cleared" tone="success" />
@@ -169,15 +218,35 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
       </View>
 
       {dues.rows.filter((row) => !row.dailySettlementDueId).map((row) => (
-        <DueRow key={row.id} row={row} />
+        <DueRow
+          key={row.id}
+          row={row}
+          onPay={() => void payDue(row)}
+          paying={payingDueId === row.id}
+          canPay={row.status === 'unpaid' && row.kind !== 'onboarding_fee'}
+        />
       ))}
 
+      {dues.todayAccruedPaise > 0 && indiaDailySettlementCutoffReached() ? (
+        <Button
+          label={payingDueId === 'daily-settlement' ? 'Preparing Cashfree checkout…' : `Prepare and pay today’s total · ${formatINR(dues.todayAccruedPaise)}`}
+          onPress={() => void payTodayAtEndOfDay()}
+          loading={payingDueId === 'daily-settlement'}
+          disabled={payingDueId !== null}
+          fullWidth
+        />
+      ) : null}
+
       <Text variant="caption" tone="muted">
-        {dues.outstandingPaise > 0
+        {onboardingDue
           ? documentsReady
-            ? 'Upload all four required documents, then pay the one-time onboarding fee through Cashfree.'
-            : `Upload your photo, Aadhaar, driving licence and PAN card first. The one-time ${formatINR(onboardingDue?.totalPaise ?? 52_500)} Cashfree payment unlocks after they are saved.`
-          : profile?.verificationStatus === 'pending_review' && profile.applicationSubmittedAtMs !== null
+            ? 'Your one-time onboarding fee is still due. Pay it through Cashfree to submit your driver application.'
+            : `Upload your photo, Aadhaar, driving licence and PAN card first. The one-time ${formatINR(onboardingDue.totalPaise)} Cashfree payment unlocks after they are saved.`
+          : dues.outstandingPaise > 0
+            ? 'Pay the listed DrivX balance through Cashfree to resume new bookings.'
+            : dues.todayAccruedPaise > 0
+              ? 'Your trip remittances are listed above and are due together at 10 PM IST unless you pay a trip sooner.'
+              : profile?.verificationStatus === 'pending_review' && profile.applicationSubmittedAtMs !== null
             ? 'Your application is with Admin for verification. You can start receiving bookings after approval.'
             : profile?.verificationStatus === 'approved'
               ? 'Your driver profile is approved.'
@@ -213,11 +282,12 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
   );
 }
 
-function DueRow({ row }: { row: DriverDueRow }) {
+function DueRow({ row, onPay, paying, canPay }: { row: DriverDueRow; onPay: () => void; paying: boolean; canPay: boolean }) {
   const theme = useTheme();
   const paid = row.status === 'paid';
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  const accruing = !paid && (row.kind === 'commission' || row.kind === 'speed_penalty') && row.settlementDay === today;
+  const accruing = !paid && (row.kind === 'commission' || row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty') && row.settlementDay === today;
+  const accruingBeforeCutoff = accruing && !indiaDailySettlementCutoffReached();
   const commissionTaxRows = row.kind === 'commission' && row.gstType
     ? gstLines('commission', row.gstPaise, row.gstRate, row.gstType)
     : [{ label: `${row.kind === 'commission' ? 'GST on commission' : 'GST'} (${Math.round(row.gstRate * 100)}%)`, paise: row.gstPaise }];
@@ -244,7 +314,7 @@ function DueRow({ row }: { row: DriverDueRow }) {
         <Text variant="bodyStrong" tone="default">
           {row.title}
         </Text>
-        <StatusPill label={paid ? 'paid' : accruing ? 'accruing today' : 'to pay'} tone={paid ? 'success' : accruing ? 'neutral' : 'warning'} />
+        <StatusPill label={paid ? 'paid' : accruingBeforeCutoff ? 'accruing today' : 'to pay'} tone={paid ? 'success' : accruingBeforeCutoff ? 'neutral' : 'warning'} />
       </View>
 
       <Text variant="caption" tone="muted">
@@ -262,9 +332,10 @@ function DueRow({ row }: { row: DriverDueRow }) {
       </Text>
 
       <View style={{ gap: theme.spacing.xs }}>
-        {row.kind === 'daily_settlement' ? <>
+      {row.kind === 'daily_settlement' ? <>
           <FeeLine label="Commission" value={formatINR(row.commissionPaise)} />
           <FeeLine label="Admin-approved speed penalties" value={formatINR(row.speedPenaltyPaise)} />
+          <FeeLine label="Late-start penalties" value={formatINR(row.lateArrivalPenaltyPaise)} />
           {row.gstPaise > 0 ? <FeeLine label="Commission GST" value={formatINR(row.gstPaise)} /> : null}
           {row.fareTaxPaise > 0 ? <FeeLine label="Customer fare GST to remit" value={formatINR(row.fareTaxPaise)} /> : null}
           {row.childBreakdown.map((part) => <FeeLine key={`${part.bookingId ?? ''}-${part.title}`} label={`${part.title}${part.bookingId ? ` · ${part.bookingId}` : ''}`} value={formatINR(part.totalPaise)} />)}
@@ -282,13 +353,27 @@ function DueRow({ row }: { row: DriverDueRow }) {
         <FeeLine label="Total" value={formatINR(row.totalPaise)} strong />
       </View>
 
-      {accruing ? <Text variant="caption" tone="muted">This trip’s remittance is accumulating for your one combined end-of-day settlement. It won’t block today’s bookings.</Text> : null}
+      {accruing ? <Text variant="caption" tone="muted">
+        {indiaDailySettlementCutoffReached()
+          ? 'This amount is now due. Pay trip by trip, or use the combined settlement button above for today’s total.'
+          : 'This trip’s remittance is accumulating for your end-of-day settlement. You can pay it now, or leave it in today’s total for 10 PM IST.'}
+      </Text> : null}
 
       {paid ? (
         <Text variant="caption" tone="muted">
           Collected{row.method ? ` as ${row.method === 'upi' ? 'UPI' : 'cash'}` : ''} by the office.
           You do not owe this again.
         </Text>
+      ) : null}
+      {!paid && canPay ? (
+        <Button
+          label={paying ? 'Opening Cashfree…' : row.kind === 'daily_settlement' ? `Pay today’s total · ${formatINR(row.totalPaise)}` : `Pay this trip now · ${formatINR(row.totalPaise)}`}
+          onPress={onPay}
+          loading={paying}
+          disabled={paying}
+          size="sm"
+          appearance="secondary"
+        />
       ) : null}
     </View>
   );

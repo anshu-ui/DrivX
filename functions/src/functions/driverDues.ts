@@ -2,11 +2,17 @@ import { onCall } from 'firebase-functions/v2/https';
 import { z } from 'zod';
 import { ATTESTABLE_DUE_METHODS, formatINR } from '@drivx/domain';
 import { CALLABLE_OPTIONS } from '../lib/config';
-import { requireAdmin } from '../lib/guards';
+import { requireAdmin, requireDriver } from '../lib/guards';
 import { uidSchema, zodEnum } from '../lib/validate';
 import { failedPrecondition, notFound, parseInput } from '../lib/errors';
 import { db, serverTimestamp, writeAuditLog } from '../lib/admin';
-import { markDueAndChildrenPaidInTransaction, outstandingDues } from '../lib/dues';
+import {
+  createDailySettlement,
+  indiaSettlementCutoffReached,
+  indiaSettlementDay,
+  markDueAndChildrenPaidInTransaction,
+  outstandingDues,
+} from '../lib/dues';
 import { queueDriverApplicationIfReady } from './driverReview';
 
 const input = z.object({
@@ -14,6 +20,23 @@ const input = z.object({
   dueId: z.string().min(1).max(64),
   method: zodEnum(ATTESTABLE_DUE_METHODS),
   reference: z.string().trim().min(3).max(120),
+});
+
+/** Make the driver's one-click Cashfree total for today's EOD settlement. */
+export const prepareDailyDriverSettlement = onCall(CALLABLE_OPTIONS, async (request) => {
+  const caller = requireDriver(request);
+  if (!indiaSettlementCutoffReached()) {
+    throw failedPrecondition('Today’s combined DrivX settlement is available at 10:00 PM IST. You can pay individual trip dues before then.');
+  }
+  const settlementDay = indiaSettlementDay();
+  await createDailySettlement(caller.uid, settlementDay);
+  const dues = await outstandingDues(caller.uid);
+  const settlements = dues.filter((due) => due.kind === 'daily_settlement' && due.settlementDay === settlementDay);
+  return {
+    settlementDay,
+    dueIds: settlements.map((due) => String(due.id)),
+    totalPaise: settlements.reduce((sum, due) => sum + Number(due.totalPaise ?? 0), 0),
+  };
 });
 
 /**

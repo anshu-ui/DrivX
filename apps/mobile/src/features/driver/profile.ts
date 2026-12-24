@@ -107,6 +107,7 @@ export type DriverDueRow = {
   settlementDay: string | null;
   commissionPaise: number;
   speedPenaltyPaise: number;
+  lateArrivalPenaltyPaise: number;
   childBreakdown: { bookingId: string | null; title: string; kind: string; totalPaise: number }[];
 };
 
@@ -119,11 +120,14 @@ export type DriverDues = {
    */
   unreadable: boolean;
   rows: DriverDueRow[];
+  /** Unpaid trip commission/safety amount accumulated for the current IST day. */
+  todayAccruedPaise: number;
+  /** Dues that currently prevent accepting or receiving a new booking. */
   outstandingPaise: number;
 };
 
-const LOADING_DUES: DriverDues = { loading: true, unreadable: false, rows: [], outstandingPaise: 0 };
-const UNREADABLE_DUES: DriverDues = { loading: false, unreadable: true, rows: [], outstandingPaise: 0 };
+const LOADING_DUES: DriverDues = { loading: true, unreadable: false, rows: [], todayAccruedPaise: 0, outstandingPaise: 0 };
+const UNREADABLE_DUES: DriverDues = { loading: false, unreadable: true, rows: [], todayAccruedPaise: 0, outstandingPaise: 0 };
 
 /**
  * What this driver owes the platform, read live from their own `dues` rows.
@@ -139,6 +143,14 @@ export function useDriverDues(): DriverDues {
   // Tagged with the uid it was read for, so signing in as somebody else shows
   // loading instead of one flash of the previous account's balance.
   const [read, setRead] = useState<{ uid: string; rows: DriverDueRow[] | 'unreadable' } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // The 10 PM cutoff must appear in the UI even when no Firestore row changes
+  // at that exact minute. Server-side dispatch applies the same boundary.
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (uid === null) return;
@@ -173,6 +185,7 @@ export function useDriverDues(): DriverDues {
               settlementDay: typeof data.settlementDay === 'string' ? data.settlementDay : null,
               commissionPaise: Number(data.commissionPaise ?? 0),
               speedPenaltyPaise: Number(data.speedPenaltyPaise ?? 0),
+              lateArrivalPenaltyPaise: Number(data.lateArrivalPenaltyPaise ?? 0),
               childBreakdown: Array.isArray(data.childBreakdown) ? data.childBreakdown.map((item) => {
                 const part = item && typeof item === 'object' ? item as Record<string, unknown> : {};
                 return {
@@ -189,26 +202,39 @@ export function useDriverDues(): DriverDues {
     );
   }, [uid]);
 
-  if (uid === null) return { loading: false, unreadable: false, rows: [], outstandingPaise: 0 };
+  if (uid === null) return { loading: false, unreadable: false, rows: [], todayAccruedPaise: 0, outstandingPaise: 0 };
   if (read === null || read.uid !== uid) return LOADING_DUES;
   if (read.rows === 'unreadable') return UNREADABLE_DUES;
   const rows = read.rows;
+  const today = todayIndia(nowMs);
   return {
     loading: false,
     unreadable: false,
     rows,
-    outstandingPaise: rows.reduce((sum, row) => (isDueCollectible(row) ? sum + row.totalPaise : sum), 0),
+    todayAccruedPaise: rows.reduce((sum, row) => {
+      const sameDayTripDue = (row.kind === 'commission' || row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty') && row.settlementDay === today && !row.dailySettlementDueId;
+      const sameDaySettlement = row.kind === 'daily_settlement' && row.settlementDay === today;
+      return row.status === 'unpaid' && (sameDayTripDue || sameDaySettlement) ? sum + row.totalPaise : sum;
+    }, 0),
+    outstandingPaise: rows.reduce((sum, row) => (isDueCollectible(row, nowMs) ? sum + row.totalPaise : sum), 0),
   };
 }
 
-function todayIndia(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+function todayIndia(nowMs: number = Date.now()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nowMs));
 }
 
-/** Today’s trip items accrue until the single daily checkout is created. */
-export function isDueCollectible(row: DriverDueRow): boolean {
+export function indiaDailySettlementCutoffReached(nowMs: number = Date.now()): boolean {
+  const hour = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs)));
+  return hour >= 22;
+}
+
+/** Today’s trip items accrue until 10 PM IST, then block new work. */
+export function isDueCollectible(row: DriverDueRow, nowMs: number = Date.now()): boolean {
   if (row.status !== 'unpaid' || row.dailySettlementDueId) return false;
-  if ((row.kind === 'commission' || row.kind === 'speed_penalty') && row.settlementDay === todayIndia()) return false;
+  if ((row.kind === 'commission' || row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty') && row.settlementDay === todayIndia(nowMs)) {
+    return indiaDailySettlementCutoffReached(nowMs);
+  }
   return true;
 }
 

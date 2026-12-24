@@ -7,6 +7,7 @@ import { TabIcon } from '../../components/TabIcon';
 import { AppSurfaceGate } from '../../components/AppSurfaceGate';
 import { mobileTheme } from '../../features/mobileTheme';
 import { DriverLocationProvider } from '../../features/driver/DriverLocationProvider';
+import { DailySettlementPrompt } from '../../features/driver/DailySettlementPrompt';
 
 export default function DriverLayout() {
   return (
@@ -115,6 +116,7 @@ function DriverTabs() {
         <Tabs.Screen name="rewards" options={{ title: 'Rewards', tabBarIcon: ({ color, size }) => <TabIcon name="gift-outline" color={color} size={size} /> }} />
         <Tabs.Screen name="documents" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
       </Tabs>
+      <DailySettlementPrompt />
       </ThemeProvider>
   );
 }

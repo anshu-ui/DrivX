@@ -124,3 +124,23 @@ export async function payDriverDue(dueId: string): Promise<PayResult> {
     return { ok: false, message: (error as Error).message };
   }
 }
+
+/** Ask the server to combine today's unpaid trip items into its EOD Cashfree due. */
+export async function prepareDailyDriverSettlement(): Promise<
+  | { ok: true; settlementDay: string; dueIds: string[]; totalPaise: number }
+  | { ok: false; message: string }
+> {
+  try {
+    const result = await callFunction<undefined, { settlementDay: string; dueIds: string[]; totalPaise: number }>(
+      firebase(),
+      'prepareDailyDriverSettlement',
+      undefined,
+    );
+    return { ok: true, ...result };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof FunctionCallError ? error.message : 'Today’s settlement could not be prepared. Try again shortly.',
+    };
+  }
+}

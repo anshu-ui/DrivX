@@ -20,7 +20,7 @@ export {
   publishDriverCardOnImportedBookingEvent,
   syncDriverPhotoToAssignedTrips,
 } from './functions/driverCard';
-export { recordDriverDuePayment } from './functions/driverDues';
+export { prepareDailyDriverSettlement, recordDriverDuePayment } from './functions/driverDues';
 export { flagDriverOnFirstUpload, flagDriverOnResubmission } from './functions/driverReview';
 export { manualAssign, publishDriverLocation, respondToAssignment, setAvailability, startTripApproach } from './functions/dispatch';
 export { acceptDutyTerms } from './functions/duty';

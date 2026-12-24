@@ -84,6 +84,31 @@ export function previousIndiaSettlementDay(ms: number = Date.now()): string {
   return indiaSettlementDay(Date.parse(`${today}T00:00:00+05:30`) - 86_400_000);
 }
 
+/** DrivX's end-of-day payment deadline is 10 PM India time. */
+export function indiaSettlementCutoffReached(ms: number = Date.now()): boolean {
+  const hour = Number(new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23',
+  }).format(new Date(ms)));
+  return hour >= 22;
+}
+
+/** Whether an unpaid ledger row must stop a driver from accepting new work. */
+export function dueBlocksNewDriverWork(due: Record<string, unknown>, nowMs: number = Date.now()): boolean {
+  if (due.status !== 'unpaid' || typeof due.dailySettlementDueId === 'string') return false;
+  const kind = String(due.kind ?? '');
+  if (kind !== 'commission' && kind !== 'speed_penalty' && kind !== 'late_arrival_penalty') return true;
+  const day = typeof due.settlementDay === 'string' ? due.settlementDay : null;
+  // Legacy rows without a service day remain due. Today's rows accrue until
+  // the cutoff; after 10 PM they block even if the scheduled aggregate is late.
+  if (!day || day < indiaSettlementDay(nowMs)) return true;
+  if (day > indiaSettlementDay(nowMs)) return false;
+  return indiaSettlementCutoffReached(nowMs);
+}
+
+export function blockingDriverDues(dues: Array<Record<string, unknown>>, nowMs: number = Date.now()): Array<Record<string, unknown>> {
+  return dues.filter((due) => dueBlocksNewDriverWork(due, nowMs));
+}
+
 /**
  * Creates the row unless it is already there.
  *
@@ -343,7 +368,7 @@ export async function createDailySettlement(driverUid: string, settlementDay: st
   const pending = await duesRef.where('status', '==', 'unpaid').get();
   const children = pending.docs.filter((row) => {
     const kind = String(row.get('kind') ?? '');
-    return (kind === 'commission' || kind === 'speed_penalty') &&
+    return (kind === 'commission' || kind === 'speed_penalty' || kind === 'late_arrival_penalty') &&
       row.get('settlementDay') === settlementDay && !row.get('dailySettlementDueId');
   });
   if (children.length === 0) return false;
@@ -398,6 +423,7 @@ export async function createDailySettlement(driverUid: string, settlementDay: st
       commissionRates: [...new Set(active.filter((row) => row.get('kind') === 'commission')
         .map((row) => row.get('rate')).filter((rate): rate is number => typeof rate === 'number'))],
       speedPenaltyPaise: sumKind('speed_penalty', 'basePaise'),
+      lateArrivalPenaltyPaise: sumKind('late_arrival_penalty', 'basePaise'),
       basePaise: sum('basePaise'),
       commissionablePaise: sum('commissionablePaise'),
       rate: null,
@@ -534,17 +560,7 @@ export function describeOutstanding(dues: Array<Record<string, unknown>>): strin
  */
 export async function assertNoOutstandingDues(driverUid: string): Promise<void> {
   const all = await outstandingDues(driverUid);
-  const today = indiaSettlementDay();
-  const dues = all.filter((due) => {
-    if (typeof due.dailySettlementDueId === 'string') return false;
-    const kind = String(due.kind ?? '');
-    if (kind === 'onboarding_fee' || kind === 'daily_settlement' || kind === 'late_arrival_penalty') return true;
-    if (kind !== 'commission' && kind !== 'speed_penalty') return true;
-    const day = typeof due.settlementDay === 'string' ? due.settlementDay : null;
-    // Today's earnings and penalties accrue together through the service day.
-    // An old row without a day is a legacy balance and stays blocking.
-    return !day || day < today;
-  });
+  const dues = blockingDriverDues(all);
   if (dues.length === 0) return;
   throw failedPrecondition(
     `${describeOutstanding(dues)} New bookings are held until the office records it.`,

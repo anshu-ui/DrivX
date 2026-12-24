@@ -192,7 +192,7 @@ export default function DriverAccount() {
   };
 
   const status = ACCESS_COPY[profile?.verificationStatus ?? 'unknown'] ?? ACCESS_COPY.unknown!;
-  const unpaid = dues.rows.filter((row) => row.status === 'unpaid');
+  const unpaid = dues.rows.filter((row) => row.status === 'unpaid' && !row.dailySettlementDueId);
   const profilePhotoUri = profilePhoto && profilePhoto.uid === user?.uid && profilePhoto.path === profile?.photoPath
     ? profilePhoto.url
     : null;
@@ -486,6 +486,11 @@ export default function DriverAccount() {
           <Text variant="caption" tone={dues.outstandingPaise > 0 ? 'danger' : 'muted'}>
             {describeOutstandingFee(dues)}
           </Text>
+          {dues.todayAccruedPaise > 0 ? (
+            <Text variant="caption" tone="muted">
+              Today’s running DrivX balance: {formatINR(dues.todayAccruedPaise)} · pay trips individually or the remaining total by 10 PM IST.
+            </Text>
+          ) : null}
           {unpaid.map((row) => (
             <View
               key={row.id}

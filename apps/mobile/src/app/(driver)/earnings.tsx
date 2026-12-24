@@ -108,7 +108,11 @@ export default function DriverEarnings() {
                 <Text variant="title" tone="onBrand">
                   {formatINR(kept)}
                 </Text>
-                {dues.outstandingPaise > 0 ? (
+                {dues.todayAccruedPaise > 0 ? (
+                  <Text variant="caption" tone="onBrand">
+                    Today’s running DrivX balance is {formatINR(dues.todayAccruedPaise)}; it is due by 10 PM IST.
+                  </Text>
+                ) : dues.outstandingPaise > 0 ? (
                   <Text variant="caption" tone="onBrand">
                     {formatINR(dues.outstandingPaise)} of that is still owed to the platform and is
                     listed under Duty.

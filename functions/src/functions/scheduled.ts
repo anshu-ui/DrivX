@@ -4,7 +4,7 @@ import { REGION } from '../lib/config';
 import { DISPATCH_LOCATION_MAX_AGE_MS, RTDB_RETENTION } from '@drivx/domain';
 import { offerTrip } from '../lib/dispatch';
 import { deliverInbox } from '../lib/notify';
-import { previousIndiaSettlementDay, createDailySettlement } from '../lib/dues';
+import { indiaSettlementDay, createDailySettlement } from '../lib/dues';
 import { SUBCOLLECTIONS } from '@drivx/domain';
 
 /**
@@ -180,11 +180,11 @@ export const remindDriverBeforePickup = onSchedule(
   },
 );
 
-/** Combine yesterday's trip commissions and approved safety penalties once per IST day. */
+/** Combine today's trip remittances and approved penalties at the 10 PM IST deadline. */
 export const finalizeDriverDailySettlements = onSchedule(
-  { region: REGION, schedule: '5 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 },
+  { region: REGION, schedule: '0 22 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 },
   async () => {
-    const settlementDay = previousIndiaSettlementDay();
+    const settlementDay = indiaSettlementDay();
     const driverDays = new Map<string, Set<string>>();
     let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
     for (;;) {
@@ -198,7 +198,7 @@ export const finalizeDriverDailySettlements = onSchedule(
         const day = typeof row.get('settlementDay') === 'string' ? String(row.get('settlementDay')) : null;
         if (!day || day > settlementDay) continue;
         const kind = String(row.get('kind') ?? '');
-        if (kind !== 'commission' && kind !== 'speed_penalty') continue;
+        if (kind !== 'commission' && kind !== 'speed_penalty' && kind !== 'late_arrival_penalty') continue;
         const driverUid = row.ref.parent.parent?.id;
         if (driverUid) {
           const days = driverDays.get(driverUid) ?? new Set<string>();

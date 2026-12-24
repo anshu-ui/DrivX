@@ -21,6 +21,7 @@ import { useDriverDues } from '../../features/driver/profile';
 import { useDrivenTrips, type DrivenTrip } from '../../features/driver/trips';
 import { openTripInvoice } from '../../features/tripInvoices';
 import { addressLine, dateTime, money, statusLabel, statusTone } from '../../features/customer/labels';
+import { payDriverDue } from '../../features/driver/payments';
 
 /**
  * Every trip this driver has driven, in one list.
@@ -82,6 +83,8 @@ export default function DriverTrips() {
   const theme = useTheme();
   const [invoiceBusyFor, setInvoiceBusyFor] = useState<string | null>(null);
   const [invoiceErrorFor, setInvoiceErrorFor] = useState<{ bookingId: string; message: string } | null>(null);
+  const [duePayingFor, setDuePayingFor] = useState<string | null>(null);
+  const [duePaymentNotice, setDuePaymentNotice] = useState<{ bookingId: string; message: string } | null>(null);
   const live = useDriverTrip();
   const trips = useDrivenTrips();
   const dues = useDriverDues();
@@ -210,12 +213,49 @@ export default function DriverTrips() {
                         <Text variant="caption" tone="faint">
                           {due.status === 'paid'
                             ? `Remittance cleared${due.method ? ` · ${due.method}` : ''}`
-                            : 'To pay before the next booking'}
+                            : due.dailySettlementDueId
+                              ? 'Included in today’s combined settlement'
+                              : 'Pay this trip now, or leave it in today’s 10 PM balance'}
                         </Text>
                         <Text variant="caption" tone={due.status === 'paid' ? 'success' : 'warning'}>
                           {formatINR(due.totalPaise)}
                         </Text>
                       </View>
+                    ) : null}
+                    {due?.status === 'unpaid' && !due.dailySettlementDueId ? (
+                      <Button
+                        label={duePayingFor === trip.id ? 'Opening Cashfree…' : `Pay this trip now · ${formatINR(due.totalPaise)}`}
+                        appearance="secondary"
+                        size="sm"
+                        loading={duePayingFor === trip.id}
+                        disabled={duePayingFor !== null}
+                        onPress={() => {
+                          setDuePayingFor(trip.id);
+                          setDuePaymentNotice(null);
+                          void payDriverDue(due.id).then((result) => {
+                            setDuePayingFor(null);
+                            setDuePaymentNotice({
+                              bookingId: trip.id,
+                              message: result.ok
+                                ? `Cashfree checkout opened for ${formatINR(result.amountPaise)}. If you skip it, the trip stays in today’s 10 PM balance.`
+                                : result.message,
+                            });
+                          });
+                        }}
+                        fullWidth
+                      />
+                    ) : null}
+                    {duePaymentNotice?.bookingId === trip.id ? (
+                      <Text variant="caption" tone="muted" accessibilityRole="alert">{duePaymentNotice.message}</Text>
+                    ) : null}
+                    {due?.status === 'unpaid' && due.dailySettlementDueId ? (
+                      <Button
+                        label="Review daily settlement"
+                        appearance="ghost"
+                        size="sm"
+                        onPress={() => router.push('/(driver)/documents')}
+                        fullWidth
+                      />
                     ) : null}
                   </>
                 ) : (

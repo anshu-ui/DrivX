@@ -245,7 +245,7 @@ export const notifyDriverDueCreated = onDocumentCreated(
     if (!due || due.status !== 'unpaid') return;
     // Per-trip rows are private accrual ledger entries. Drivers receive one
     // notice when the combined daily settlement is actually ready.
-    if (due.kind === 'commission' || due.kind === 'speed_penalty') return;
+    if (due.kind === 'commission' || due.kind === 'speed_penalty' || due.kind === 'late_arrival_penalty') return;
     const onboarding = due.kind === 'onboarding_fee';
     const daily = due.kind === 'daily_settlement';
     const amount = (Number(due.totalPaise ?? 0) / 100).toFixed(2);
@@ -258,10 +258,8 @@ export const notifyDriverDueCreated = onDocumentCreated(
       body: onboarding
         ? `Your one-time onboarding fee of ₹${amount} is ready.`
         : daily
-          ? `Your combined commission and approved safety charges for ${String(due.settlementDay ?? 'the last service day')} total ₹${amount}. Pay it before taking new bookings today.`
-          : due.kind === 'late_arrival_penalty'
-            ? `A late-start penalty of ₹${amount} was added after trip completion.`
-            : `${String(due.title ?? 'DrivX charge')}: ₹${amount} is now due.`,
+          ? `Your combined trip commission and approved penalties for ${String(due.settlementDay ?? 'today')} total ₹${amount}. Pay via Cashfree to take the next booking.`
+          : `${String(due.title ?? 'DrivX charge')}: ₹${amount} is now due.`,
       route: '/dues',
       bookingId: text(due.bookingId),
     });
