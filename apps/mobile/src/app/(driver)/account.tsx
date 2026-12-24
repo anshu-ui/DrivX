@@ -488,7 +488,7 @@ export default function DriverAccount() {
           </Text>
           {dues.todayAccruedPaise > 0 ? (
             <Text variant="caption" tone="muted">
-              Today’s running DrivX balance: {formatINR(dues.todayAccruedPaise)} · pay trips individually or the remaining total by 10 PM IST.
+              Running DrivX balance: {formatINR(dues.todayAccruedPaise)} · pay trips individually or the combined balance by 10 PM IST.
             </Text>
           ) : null}
           {unpaid.map((row) => (

@@ -156,7 +156,7 @@ export default function DriverHome() {
           {[
             { label: 'Account', value: status.label, tone: status.tone === 'success' ? 'success' : status.tone === 'danger' ? 'danger' : 'warning' },
             { label: 'Documents', value: documents.isPending ? 'Checking…' : `${documents.data?.filter((row) => row.hasFile).length ?? 0}/${documents.data?.length ?? 3} uploaded`, tone: documents.isError ? 'danger' : 'neutral' },
-            { label: 'Dues', value: dues.loading || dues.unreadable ? 'Checking balance…' : dues.outstandingPaise > 0 ? `${formatINR(dues.outstandingPaise)} to clear` : dues.todayAccruedPaise > 0 ? `${formatINR(dues.todayAccruedPaise)} today` : 'All clear', tone: dues.unreadable ? 'danger' : dues.outstandingPaise > 0 ? 'warning' : dues.todayAccruedPaise > 0 ? 'info' : 'success' },
+            { label: 'Dues', value: dues.loading || dues.unreadable ? 'Checking balance…' : dues.outstandingPaise > 0 ? `${formatINR(dues.outstandingPaise)} to clear` : dues.todayAccruedPaise > 0 ? `${formatINR(dues.todayAccruedPaise)} running` : 'All clear', tone: dues.unreadable ? 'danger' : dues.outstandingPaise > 0 ? 'warning' : dues.todayAccruedPaise > 0 ? 'info' : 'success' },
             { label: 'Duty', value: online ? 'Online · ready for offers' : 'Offline · turn on when ready', tone: online ? 'success' : 'neutral' },
             { label: 'Next trip', value: trip.data ? `${trip.data.reference}${trip.data.scheduledForMs ? ` · ${new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' }).format(trip.data.scheduledForMs)}` : ''}` : (offers.data?.length ?? 0) > 0 ? `${offers.data!.length} new offer${offers.data!.length === 1 ? '' : 's'} to review` : 'No trip assigned yet', tone: 'neutral' },
           ].map((item) => (
@@ -171,11 +171,11 @@ export default function DriverHome() {
         <Card tone={dues.todayAccruedPaise > 0 ? 'brand' : 'flat'} style={{ gap: theme.spacing.sm }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: theme.spacing.md }}>
             <View style={{ flex: 1, minWidth: 0, gap: theme.spacing.xxs }}>
-              <Text variant="subheading" tone={dues.todayAccruedPaise > 0 ? 'onBrand' : 'default'}>Today’s DrivX balance</Text>
+              <Text variant="subheading" tone={dues.todayAccruedPaise > 0 ? 'onBrand' : 'default'}>DrivX balance</Text>
               <Text variant="caption" tone={dues.todayAccruedPaise > 0 ? 'onBrand' : 'muted'}>
                 {indiaDailySettlementCutoffReached()
                   ? 'End-of-day settlement is due. New bookings pause until payment is confirmed.'
-                  : 'Trip commission adds here as you work. Pay a trip now or settle the remaining total by 10 PM IST.'}
+                  : 'Unpaid trip commission stays here as you work. Pay a trip now or settle the combined balance by 10 PM IST.'}
               </Text>
             </View>
             <Text variant="heading" tone={dues.todayAccruedPaise > 0 ? 'onBrand' : 'brand'}>

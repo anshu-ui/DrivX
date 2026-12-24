@@ -258,7 +258,7 @@ export const notifyDriverDueCreated = onDocumentCreated(
       body: onboarding
         ? `Your one-time onboarding fee of ₹${amount} is ready.`
         : daily
-          ? `Your combined trip commission and approved penalties for ${String(due.settlementDay ?? 'today')} total ₹${amount}. Pay via Cashfree to take the next booking.`
+          ? `Your combined DrivX trip balance is ₹${amount}. Pay via Cashfree to take the next booking.`
           : `${String(due.title ?? 'DrivX charge')}: ₹${amount} is now due.`,
       route: '/dues',
       bookingId: text(due.bookingId),

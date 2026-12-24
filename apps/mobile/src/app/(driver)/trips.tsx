@@ -225,8 +225,9 @@ export default function DriverTrips() {
                     {due?.status === 'unpaid' && !due.dailySettlementDueId ? (
                       <Button
                         label={duePayingFor === trip.id ? 'Opening Cashfree…' : `Pay this trip now · ${formatINR(due.totalPaise)}`}
-                        appearance="secondary"
+                        appearance="primary"
                         size="sm"
+                        hoverEffect
                         loading={duePayingFor === trip.id}
                         disabled={duePayingFor !== null}
                         onPress={() => {

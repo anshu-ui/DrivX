@@ -144,7 +144,7 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
     const result = await payDriverDue(prepared.dueIds[0]!);
     setPayingDueId(null);
     setPaymentMessage(result.ok
-      ? `Cashfree checkout opened for today’s total, ${formatINR(result.amountPaise)}. The ledger clears after Cashfree confirms payment.`
+      ? `Cashfree checkout opened for the combined balance, ${formatINR(result.amountPaise)}. The ledger clears after Cashfree confirms payment.`
       : result.message);
   }
 
@@ -189,11 +189,11 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
   return (
     <Card tone="flat" style={{ gap: theme.spacing.sm }}>
       <View style={{ borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceMuted, padding: theme.spacing.sm, gap: theme.spacing.xxs }}>
-        <Text variant="caption" tone="muted">Today’s unpaid DrivX balance</Text>
+        <Text variant="caption" tone="muted">Unpaid DrivX balance for the 10 PM close</Text>
         <Text variant="fare" tone="brand">{formatINR(dues.todayAccruedPaise)}</Text>
         <Text variant="caption" tone="muted">
           {indiaDailySettlementCutoffReached()
-            ? 'Pay the day’s settlement now to resume new bookings.'
+            ? 'Pay the combined balance now to resume new bookings.'
             : 'Pay an individual trip when you want, or pay whatever remains together at 10 PM IST.'}
         </Text>
       </View>
@@ -209,7 +209,7 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
           Your dues
         </Text>
         {dues.todayAccruedPaise > 0 && !indiaDailySettlementCutoffReached() ? (
-          <StatusPill label={`today ${formatINR(dues.todayAccruedPaise)}`} tone="info" />
+          <StatusPill label={`running ${formatINR(dues.todayAccruedPaise)}`} tone="info" />
         ) : dues.outstandingPaise > 0 ? (
           <StatusPill label={`to pay ${formatINR(dues.outstandingPaise)}`} tone="warning" />
         ) : (
@@ -229,7 +229,9 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
 
       {dues.todayAccruedPaise > 0 && indiaDailySettlementCutoffReached() ? (
         <Button
-          label={payingDueId === 'daily-settlement' ? 'Preparing Cashfree checkout…' : `Prepare and pay today’s total · ${formatINR(dues.todayAccruedPaise)}`}
+          label={payingDueId === 'daily-settlement' ? 'Preparing Cashfree checkout…' : `Pay combined balance · ${formatINR(dues.todayAccruedPaise)}`}
+          appearance="primary"
+          hoverEffect
           onPress={() => void payTodayAtEndOfDay()}
           loading={payingDueId === 'daily-settlement'}
           disabled={payingDueId !== null}
@@ -245,7 +247,7 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
           : dues.outstandingPaise > 0
             ? 'Pay the listed DrivX balance through Cashfree to resume new bookings.'
             : dues.todayAccruedPaise > 0
-              ? 'Your trip remittances are listed above and are due together at 10 PM IST unless you pay a trip sooner.'
+            ? 'Your unpaid trip remittances are listed above. Pay a trip now, or settle the combined balance at 10 PM IST.'
               : profile?.verificationStatus === 'pending_review' && profile.applicationSubmittedAtMs !== null
             ? 'Your application is with Admin for verification. You can start receiving bookings after approval.'
             : profile?.verificationStatus === 'approved'
@@ -367,12 +369,13 @@ function DueRow({ row, onPay, paying, canPay }: { row: DriverDueRow; onPay: () =
       ) : null}
       {!paid && canPay ? (
         <Button
-          label={paying ? 'Opening Cashfree…' : row.kind === 'daily_settlement' ? `Pay today’s total · ${formatINR(row.totalPaise)}` : `Pay this trip now · ${formatINR(row.totalPaise)}`}
+          label={paying ? 'Opening Cashfree…' : row.kind === 'daily_settlement' ? `Pay combined balance · ${formatINR(row.totalPaise)}` : `Pay this trip now · ${formatINR(row.totalPaise)}`}
           onPress={onPay}
           loading={paying}
           disabled={paying}
           size="sm"
-          appearance="secondary"
+          appearance="primary"
+          hoverEffect
         />
       ) : null}
     </View>

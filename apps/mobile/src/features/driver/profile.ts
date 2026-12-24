@@ -120,7 +120,7 @@ export type DriverDues = {
    */
   unreadable: boolean;
   rows: DriverDueRow[];
-  /** Unpaid trip commission/safety amount accumulated for the current IST day. */
+  /** Unpaid trip commission/safety balance carried into the current 10 PM close. */
   todayAccruedPaise: number;
   /** Dues that currently prevent accepting or receiving a new booking. */
   outstandingPaise: number;
@@ -212,9 +212,10 @@ export function useDriverDues(): DriverDues {
     unreadable: false,
     rows,
     todayAccruedPaise: rows.reduce((sum, row) => {
-      const sameDayTripDue = (row.kind === 'commission' || row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty') && row.settlementDay === today && !row.dailySettlementDueId;
-      const sameDaySettlement = row.kind === 'daily_settlement' && row.settlementDay === today;
-      return row.status === 'unpaid' && (sameDayTripDue || sameDaySettlement) ? sum + row.totalPaise : sum;
+      const dayIsDueForClose = !row.settlementDay || row.settlementDay <= today;
+      const accruingTripDue = (row.kind === 'commission' || row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty') && dayIsDueForClose && !row.dailySettlementDueId;
+      const accruingSettlement = row.kind === 'daily_settlement' && dayIsDueForClose && !row.dailySettlementDueId;
+      return row.status === 'unpaid' && (accruingTripDue || accruingSettlement) ? sum + row.totalPaise : sum;
     }, 0),
     outstandingPaise: rows.reduce((sum, row) => (isDueCollectible(row, nowMs) ? sum + row.totalPaise : sum), 0),
   };
@@ -232,7 +233,8 @@ export function indiaDailySettlementCutoffReached(nowMs: number = Date.now()): b
 /** Today’s trip items accrue until 10 PM IST, then block new work. */
 export function isDueCollectible(row: DriverDueRow, nowMs: number = Date.now()): boolean {
   if (row.status !== 'unpaid' || row.dailySettlementDueId) return false;
-  if ((row.kind === 'commission' || row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty') && row.settlementDay === todayIndia(nowMs)) {
+  if (row.kind === 'commission' || row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty' || row.kind === 'daily_settlement') {
+    if (row.settlementDay && row.settlementDay > todayIndia(nowMs)) return false;
     return indiaDailySettlementCutoffReached(nowMs);
   }
   return true;

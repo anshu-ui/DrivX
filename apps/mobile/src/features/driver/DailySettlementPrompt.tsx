@@ -54,14 +54,16 @@ export function DailySettlementPrompt() {
           <Text variant="overline" tone="primary">10 PM IST · DAILY CLOSE</Text>
           <Text variant="heading" tone="brand">DrivX payment due</Text>
           <Text variant="body" tone="muted">
-            Your unpaid trip commission and approved penalties for today add up to:
+          Your unpaid trip commissions and approved penalties add up to:
           </Text>
           <Text variant="fare" tone="brand">{formatINR(dues.todayAccruedPaise)}</Text>
           <Text variant="caption" tone="muted">
             Pay through Cashfree to receive new bookings again. The amount clears only after Cashfree confirms it.
           </Text>
           <Button
-            label={paying ? 'Preparing Cashfree…' : `Pay today’s balance · ${formatINR(dues.todayAccruedPaise)}`}
+            label={paying ? 'Preparing Cashfree…' : `Pay combined balance · ${formatINR(dues.todayAccruedPaise)}`}
+            appearance="primary"
+            hoverEffect
             onPress={() => void payToday()}
             loading={paying}
             disabled={paying}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   blockingDriverDues,
+  dueAccruesToSettlement,
   dueBlocksNewDriverWork,
   indiaSettlementCutoffReached,
   indiaSettlementDay,
@@ -37,10 +38,34 @@ describe('driver EOD dues gate', () => {
     expect(blockingDriverDues([child], atCutoff)).toEqual([]);
   });
 
-  it('keeps older or undated trip dues blocking, and keeps the EOD parent blocking', () => {
-    expect(dueBlocksNewDriverWork({ status: 'unpaid', kind: 'commission', settlementDay: '2026-12-23' }, beforeCutoff)).toBe(true);
-    expect(dueBlocksNewDriverWork({ status: 'unpaid', kind: 'commission' }, beforeCutoff)).toBe(true);
-    expect(dueBlocksNewDriverWork({ status: 'unpaid', kind: 'daily_settlement', settlementDay: today }, beforeCutoff)).toBe(true);
+  it('carries old and undated commissions into today’s close instead of blocking the driver early', () => {
+    const old = { status: 'unpaid', kind: 'commission', settlementDay: '2026-12-23', totalPaise: 2_000 };
+    const legacy = { status: 'unpaid', kind: 'commission', totalPaise: 2_000 };
+    expect(dueBlocksNewDriverWork(old, beforeCutoff)).toBe(false);
+    expect(dueBlocksNewDriverWork(legacy, beforeCutoff)).toBe(false);
+    expect(dueAccruesToSettlement(old, today)).toBe(true);
+    expect(dueAccruesToSettlement(legacy, today)).toBe(true);
+    expect(dueBlocksNewDriverWork(old, atCutoff)).toBe(true);
+    expect(dueBlocksNewDriverWork(legacy, atCutoff)).toBe(true);
+    expect(dueAccruesToSettlement({ ...old, settlementDay: '2026-12-25' }, today)).toBe(false);
+  });
+
+  it('carries a previous unpaid daily aggregate into the current close', () => {
+    const previous = { status: 'unpaid', kind: 'daily_settlement', settlementDay: '2026-12-23', totalPaise: 14_000 };
+    expect(dueBlocksNewDriverWork(previous, beforeCutoff)).toBe(false);
+    expect(dueAccruesToSettlement(previous, today)).toBe(true);
+    expect(dueBlocksNewDriverWork({ status: 'unpaid', kind: 'daily_settlement', settlementDay: today }, beforeCutoff)).toBe(false);
+    expect(dueBlocksNewDriverWork({ status: 'unpaid', kind: 'daily_settlement', settlementDay: today }, atCutoff)).toBe(true);
+    expect(dueAccruesToSettlement({ ...previous, dailySettlementDueId: `daily_settlement_${today}` }, today)).toBe(false);
+    expect(dueAccruesToSettlement({ status: 'unpaid', kind: 'daily_settlement', settlementDay: today }, today)).toBe(false);
+  });
+
+  it('lets a driver continue with many legacy rows, then blocks the whole balance at cutoff', () => {
+    const legacy = Array.from({ length: 69 }, (_, index) => ({
+      status: 'unpaid', kind: 'commission', bookingId: `booking-${index}`, totalPaise: 2_000,
+    }));
+    expect(blockingDriverDues(legacy, beforeCutoff)).toEqual([]);
+    expect(blockingDriverDues(legacy, atCutoff)).toHaveLength(69);
   });
 
   it('does not block for a settled row', () => {

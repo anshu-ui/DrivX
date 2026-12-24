@@ -196,13 +196,14 @@ export const finalizeDriverDailySettlements = onSchedule(
       const page = await query.get();
       for (const row of page.docs) {
         const day = typeof row.get('settlementDay') === 'string' ? String(row.get('settlementDay')) : null;
-        if (!day || day > settlementDay) continue;
+        if (day && day > settlementDay) continue;
+        if (typeof row.get('dailySettlementDueId') === 'string') continue;
         const kind = String(row.get('kind') ?? '');
-        if (kind !== 'commission' && kind !== 'speed_penalty' && kind !== 'late_arrival_penalty') continue;
+        if (kind !== 'commission' && kind !== 'speed_penalty' && kind !== 'late_arrival_penalty' && kind !== 'daily_settlement') continue;
         const driverUid = row.ref.parent.parent?.id;
         if (driverUid) {
           const days = driverDays.get(driverUid) ?? new Set<string>();
-          days.add(day);
+          days.add(settlementDay);
           driverDays.set(driverUid, days);
         }
       }

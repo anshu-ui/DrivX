@@ -96,17 +96,28 @@ export function indiaSettlementCutoffReached(ms: number = Date.now()): boolean {
 export function dueBlocksNewDriverWork(due: Record<string, unknown>, nowMs: number = Date.now()): boolean {
   if (due.status !== 'unpaid' || typeof due.dailySettlementDueId === 'string') return false;
   const kind = String(due.kind ?? '');
-  if (kind !== 'commission' && kind !== 'speed_penalty' && kind !== 'late_arrival_penalty') return true;
+  if (kind !== 'commission' && kind !== 'speed_penalty' && kind !== 'late_arrival_penalty' && kind !== 'daily_settlement') return true;
   const day = typeof due.settlementDay === 'string' ? due.settlementDay : null;
-  // Legacy rows without a service day remain due. Today's rows accrue until
-  // the cutoff; after 10 PM they block even if the scheduled aggregate is late.
-  if (!day || day < indiaSettlementDay(nowMs)) return true;
-  if (day > indiaSettlementDay(nowMs)) return false;
+  // Legacy commission rows and unpaid previous daily aggregates carry into the
+  // current EOD balance. No trip remittance blocks work before today's cutoff.
+  if (day && day > indiaSettlementDay(nowMs)) return false;
   return indiaSettlementCutoffReached(nowMs);
 }
 
 export function blockingDriverDues(dues: Array<Record<string, unknown>>, nowMs: number = Date.now()): Array<Record<string, unknown>> {
   return dues.filter((due) => dueBlocksNewDriverWork(due, nowMs));
+}
+
+/** Whether an unpaid ledger row belongs in this EOD aggregate, including legacy rows. */
+export function dueAccruesToSettlement(due: Record<string, unknown>, settlementDay: string): boolean {
+  if (due.status !== 'unpaid' || typeof due.dailySettlementDueId === 'string') return false;
+  const kind = String(due.kind ?? '');
+  const day = typeof due.settlementDay === 'string' ? due.settlementDay : null;
+  if (day && day > settlementDay) return false;
+  if (kind === 'commission' || kind === 'speed_penalty' || kind === 'late_arrival_penalty') return true;
+  // An older aggregate is carried into today's bill. The current day's main
+  // settlement and adjustments are already payable separately and must not nest.
+  return kind === 'daily_settlement' && (!day || day < settlementDay);
 }
 
 /**
@@ -366,27 +377,42 @@ export async function createSpeedPenaltyDue(input: {
 export async function createDailySettlement(driverUid: string, settlementDay: string): Promise<boolean> {
   const duesRef = db().collection(`${COLLECTIONS.driverProfiles}/${driverUid}/${SUBCOLLECTIONS.driverDues}`);
   const pending = await duesRef.where('status', '==', 'unpaid').get();
-  const children = pending.docs.filter((row) => {
-    const kind = String(row.get('kind') ?? '');
-    return (kind === 'commission' || kind === 'speed_penalty' || kind === 'late_arrival_penalty') &&
-      row.get('settlementDay') === settlementDay && !row.get('dailySettlementDueId');
-  });
-  if (children.length === 0) return false;
+  const directRows = pending.docs.filter((row) => dueAccruesToSettlement(row.data(), settlementDay));
+  if (directRows.length === 0) return false;
+  const byId = new Map(pending.docs.map((row) => [row.id, row]));
+  const oldSettlementIds = new Set(directRows.filter((row) => row.get('kind') === 'daily_settlement').map((row) => row.id));
+  const nestedRows = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  for (const settlement of directRows) {
+    if (!oldSettlementIds.has(settlement.id)) continue;
+    const childIds = Array.isArray(settlement.get('childDueIds')) ? settlement.get('childDueIds') as unknown[] : [];
+    for (const id of childIds) {
+      if (typeof id !== 'string') continue;
+      const child = byId.get(id);
+      if (child?.get('status') === 'unpaid' && child.get('dailySettlementDueId') === settlement.id) nestedRows.set(id, child);
+    }
+  }
+  const nestedCandidates = [...nestedRows.values()];
+  const candidates = [...directRows, ...nestedCandidates];
   // A single Firestore transaction must stay below the 500-write limit. This
   // cap leaves room for the parent settlement row and future ledger metadata.
-  if (children.length > 400) {
-    console.error(JSON.stringify({ level: 'error', fn: 'createDailySettlement', outcome: 'too_many_daily_rows', driverUid, settlementDay, count: children.length }));
+  if (candidates.length > 400) {
+    console.error(JSON.stringify({ level: 'error', fn: 'createDailySettlement', outcome: 'too_many_daily_rows', driverUid, settlementDay, count: candidates.length }));
     return false;
   }
   const dueId = `daily_settlement_${settlementDay}`;
   const aggregateRef = duesRef.doc(dueId);
   return db().runTransaction(async (tx) => {
-    const snapshots = await tx.getAll(aggregateRef, ...children.map((row) => row.ref));
+    const snapshots = await tx.getAll(aggregateRef, ...candidates.map((row) => row.ref));
     const aggregate = snapshots[0];
     if (!aggregate) return false;
-    const latestChildren = snapshots.slice(1);
-    const active = latestChildren.filter((row) => row.exists && row.get('status') === 'unpaid' && !row.get('dailySettlementDueId'));
-    if (active.length === 0) return false;
+    const directLatest = snapshots.slice(1, directRows.length + 1);
+    const activeDirect = directLatest.filter((row) => row.exists && row.get('status') === 'unpaid' && !row.get('dailySettlementDueId'));
+    const activeOldSettlementIds = new Set(activeDirect.filter((row) => row.get('kind') === 'daily_settlement').map((row) => row.id));
+    const nestedLatest = snapshots.slice(directRows.length + 1);
+    const activeNested = nestedLatest.filter((row) => row.exists && row.get('status') === 'unpaid' &&
+      typeof row.get('dailySettlementDueId') === 'string' && activeOldSettlementIds.has(String(row.get('dailySettlementDueId'))));
+    const active = [...activeDirect, ...activeNested];
+    if (activeDirect.length === 0) return false;
     // A delayed completion trigger can land after the scheduled aggregate was
     // already created. Put late rows in a deterministic adjustment instead of
     // leaving them as orphan balances that can block the driver forever.
@@ -395,9 +421,35 @@ export async function createDailySettlement(driverUid: string, settlementDay: st
       : dueId;
     const targetRef = targetDueId === dueId ? aggregateRef : duesRef.doc(targetDueId);
     if (targetDueId !== dueId && (await tx.get(targetRef)).exists) return false;
-    const sum = (field: string) => active.reduce((total, row) => total + Number(row.get(field) ?? 0), 0);
-    const sumKind = (kind: string, field: string) => active.reduce((total, row) =>
-      total + (row.get('kind') === kind ? Number(row.get(field) ?? 0) : 0), 0);
+    const sum = (field: string) => activeDirect.reduce((total, row) => total + Number(row.get(field) ?? 0), 0);
+    const sumKind = (kind: string, rowField: string, aggregateField: string) => activeDirect.reduce((total, row) => {
+      if (row.get('kind') === kind) return total + Number(row.get(rowField) ?? 0);
+      if (row.get('kind') === 'daily_settlement') return total + Number(row.get(aggregateField) ?? 0);
+      return total;
+    }, 0);
+    const commissionRates = new Set<number>();
+    for (const row of activeDirect) {
+      if (row.get('kind') === 'commission' && typeof row.get('rate') === 'number') commissionRates.add(Number(row.get('rate')));
+      if (row.get('kind') === 'daily_settlement' && Array.isArray(row.get('commissionRates'))) {
+        for (const rate of row.get('commissionRates') as unknown[]) if (typeof rate === 'number') commissionRates.add(rate);
+      }
+    }
+    const childBreakdown = activeDirect.flatMap((row) => {
+      const legacyBreakdown = row.get('kind') === 'daily_settlement' && Array.isArray(row.get('childBreakdown'))
+        ? row.get('childBreakdown') as unknown[] : [];
+      if (legacyBreakdown.length > 0) return legacyBreakdown.filter((part): part is Record<string, unknown> => Boolean(part) && typeof part === 'object');
+      return [{
+        dueId: row.id,
+        kind: row.get('kind'),
+        bookingId: row.get('bookingId') ?? null,
+        title: row.get('title') ?? 'Trip charge',
+        rate: typeof row.get('rate') === 'number' ? row.get('rate') : null,
+        totalPaise: Number(row.get('totalPaise') ?? 0),
+        basePaise: Number(row.get('basePaise') ?? 0),
+        gstPaise: Number(row.get('gstPaise') ?? 0),
+        fareTaxPaise: Number(row.get('fareTaxPaise') ?? 0),
+      }];
+    });
     const totalPaise = sum('totalPaise');
     tx.create(targetRef, {
       id: targetDueId,
@@ -408,22 +460,11 @@ export async function createDailySettlement(driverUid: string, settlementDay: st
       currency: 'INR',
       settlementDay,
       childDueIds: active.map((row) => row.id),
-      childBreakdown: active.map((row) => ({
-        dueId: row.id,
-        kind: row.get('kind'),
-        bookingId: row.get('bookingId') ?? null,
-        title: row.get('title') ?? 'Trip charge',
-        rate: typeof row.get('rate') === 'number' ? row.get('rate') : null,
-        totalPaise: Number(row.get('totalPaise') ?? 0),
-        basePaise: Number(row.get('basePaise') ?? 0),
-        gstPaise: Number(row.get('gstPaise') ?? 0),
-        fareTaxPaise: Number(row.get('fareTaxPaise') ?? 0),
-      })),
-      commissionPaise: sumKind('commission', 'basePaise'),
-      commissionRates: [...new Set(active.filter((row) => row.get('kind') === 'commission')
-        .map((row) => row.get('rate')).filter((rate): rate is number => typeof rate === 'number'))],
-      speedPenaltyPaise: sumKind('speed_penalty', 'basePaise'),
-      lateArrivalPenaltyPaise: sumKind('late_arrival_penalty', 'basePaise'),
+      childBreakdown,
+      commissionPaise: sumKind('commission', 'basePaise', 'commissionPaise'),
+      commissionRates: [...commissionRates],
+      speedPenaltyPaise: sumKind('speed_penalty', 'basePaise', 'speedPenaltyPaise'),
+      lateArrivalPenaltyPaise: sumKind('late_arrival_penalty', 'basePaise', 'lateArrivalPenaltyPaise'),
       basePaise: sum('basePaise'),
       commissionablePaise: sum('commissionablePaise'),
       rate: null,

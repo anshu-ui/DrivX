@@ -110,7 +110,7 @@ export default function DriverEarnings() {
                 </Text>
                 {dues.todayAccruedPaise > 0 ? (
                   <Text variant="caption" tone="onBrand">
-                    Today’s running DrivX balance is {formatINR(dues.todayAccruedPaise)}; it is due by 10 PM IST.
+                    Your running DrivX balance is {formatINR(dues.todayAccruedPaise)}; it is due by 10 PM IST.
                   </Text>
                 ) : dues.outstandingPaise > 0 ? (
                   <Text variant="caption" tone="onBrand">

@@ -1,6 +1,7 @@
 import {
   ActivityIndicator,
   Animated,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -26,6 +27,8 @@ export type ButtonProps = {
   selected?: boolean;
   /** Keep a branded fill on disabled actions that need to remain prominent. */
   keepBrandWhenDisabled?: boolean;
+  /** Add a restrained lift and colour response for desktop/web hover. */
+  hoverEffect?: boolean;
   iconLeft?: React.ReactNode;
   iconRight?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -49,6 +52,7 @@ export function Button({
   fullWidth = false,
   selected,
   keepBrandWhenDisabled = false,
+  hoverEffect = false,
   iconLeft,
   iconRight,
   style,
@@ -63,6 +67,18 @@ export function Button({
   // RN's pressable state has no focus flag, and the blue focus ring is what a
   // keyboard or remote user sees instead of a hover state.
   const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [hoverScale] = useState(() => new Animated.Value(1));
+
+  function updateHover(next: boolean) {
+    setHovered(next && hoverEffect && !inactive);
+    Animated.spring(hoverScale, {
+      toValue: next && hoverEffect && !inactive ? 1.025 : 1,
+      speed: 24,
+      bounciness: 3,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }
 
   const paletteFor = (kind: Appearance) => {
     switch (kind) {
@@ -133,7 +149,14 @@ export function Button({
         width: fullWidth ? '100%' : undefined,
         maxWidth: '100%',
         flexShrink: 1,
-        transform: [{ scale: pressFeedback.scale }],
+        transform: [{ scale: pressFeedback.scale }, { scale: hoverScale }],
+        ...(hovered && hoverEffect ? {
+          shadowColor: colors.primary,
+          shadowOpacity: 0.18,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: 5 },
+          elevation: 3,
+        } : {}),
       }}
     >
       <Pressable
@@ -143,6 +166,8 @@ export function Button({
         onPress={onPress}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
+        onHoverIn={() => updateHover(true)}
+        onHoverOut={() => updateHover(false)}
         disabled={inactive}
         onPressIn={pressFeedback.pressIn}
         onPressOut={pressFeedback.pressOut}
@@ -164,6 +189,10 @@ export function Button({
             backgroundColor: palette.bgPressed,
             borderColor: palette.borderPressed,
             transform: [{ scale: 0.985 }],
+          },
+          hovered && hoverEffect && !inactive && {
+            backgroundColor: palette.bgPressed,
+            borderColor: palette.borderPressed,
           },
           style,
         ]}

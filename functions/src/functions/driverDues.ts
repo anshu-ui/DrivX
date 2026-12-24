@@ -22,11 +22,11 @@ const input = z.object({
   reference: z.string().trim().min(3).max(120),
 });
 
-/** Make the driver's one-click Cashfree total for today's EOD settlement. */
+/** Make the driver's one-click Cashfree total for the current EOD settlement. */
 export const prepareDailyDriverSettlement = onCall(CALLABLE_OPTIONS, async (request) => {
   const caller = requireDriver(request);
   if (!indiaSettlementCutoffReached()) {
-    throw failedPrecondition('Today’s combined DrivX settlement is available at 10:00 PM IST. You can pay individual trip dues before then.');
+    throw failedPrecondition('The combined DrivX balance is available at 10:00 PM IST. You can pay individual trip dues before then.');
   }
   const settlementDay = indiaSettlementDay();
   await createDailySettlement(caller.uid, settlementDay);
