@@ -113,7 +113,7 @@ export async function deleteTripCondition(bookingId: string) {
   for (let i = 0; i < files.length; i += 10) await Promise.all(files.slice(i, i + 10).map((file) => file.delete({ ignoreNotFound: true })));
   await db().doc('tripConditionReports/' + bookingId).delete();
 }
-export const sweepTripConditions = onSchedule({ region: REGION, schedule: 'every 24 hours', memory: '256MiB' }, async () => {
+export const sweepTripConditions = onSchedule({ region: REGION, schedule: 'every 24 hours', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 }, async () => {
   const rows = await db().collection('tripConditionReports').where('expiresAtMs', '<=', Date.now()).limit(100).get();
   for (const row of rows.docs) await deleteTripCondition(row.id);
 });

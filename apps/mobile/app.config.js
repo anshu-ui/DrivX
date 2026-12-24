@@ -24,12 +24,22 @@ module.exports = ({ config }) => {
   const key = requestedVariant || (fs.existsSync(variantFile) ? fs.readFileSync(variantFile, 'utf8').trim() : 'combined');
   const variant = variants[key];
   if (!variant) throw new Error(`Unknown DRIVX_APP_VARIANT: ${key}`);
+  // The combined app also exposes the driver surface after sign-in.
+  const hasDriverFeatures = key === 'driver' || key === 'combined';
+  const locationWhenInUse = hasDriverFeatures
+    ? 'DrivX uses your location to find nearby bookings and show your position on the route while you are on duty.'
+    : key === 'customer'
+      ? 'DrivX uses your location when you select your current pickup point or view an active trip on the map.'
+      : false;
+  const backgroundLocation = hasDriverFeatures
+    ? 'DrivX shares your live position with the customer during an assigned booking, even when the app is in the background. Sharing stops when the booking ends.'
+    : false;
   const bundle = `in.drivx.${variant.suffix}`;
   const iosInfoPlist = {
     ...base.ios?.infoPlist,
     ...config.ios?.infoPlist,
   };
-  if (variant.surface !== 'driver') {
+  if (!hasDriverFeatures) {
     delete iosInfoPlist.NSLocationAlwaysAndWhenInUseUsageDescription;
     delete iosInfoPlist.NSLocationAlwaysUsageDescription;
     delete iosInfoPlist.NSCameraUsageDescription;
@@ -43,11 +53,11 @@ module.exports = ({ config }) => {
       './plugins/withFirebaseAnalyticsWithoutAdIdSupport',
       'expo-system-ui',
       ['expo-image-picker', {
-        cameraPermission: variant.surface === 'driver'
-          ? 'DrivX uses the camera when a Driver taps “Take a photo” to capture a profile photo or a required verification document, such as the front or back of a driving licence, Aadhaar card or PAN card. The selected image is uploaded to the Driver’s DrivX account for review by DrivX operations.'
+        cameraPermission: hasDriverFeatures
+          ? 'DrivX uses your camera when you tap Take a photo to capture a driver profile photo or a verification document, such as your driving licence. You can also photograph the car for a trip condition report.'
           : false,
-        photosPermission: variant.surface === 'driver'
-          ? 'DrivX opens the photo library when a Driver taps “From gallery” to select a profile photo or a required verification document, such as a driving licence, Aadhaar card or PAN card. The selected image is uploaded to the Driver’s DrivX account for review by DrivX operations.'
+        photosPermission: hasDriverFeatures
+          ? 'DrivX opens your photo library when you tap From gallery to upload a driver profile photo or a verification document, such as your driving licence. You can also select a car photo for a trip condition report.'
           : false,
         microphonePermission: false,
       }],
@@ -55,14 +65,17 @@ module.exports = ({ config }) => {
       '@react-native-firebase/auth',
       '@react-native-firebase/analytics',
       '@react-native-firebase/messaging',
-      ['expo-maps', { requestLocationPermission: true, locationPermission: 'DrivX uses your location to show pickup and active trip routes.' }],
-      ...(variant.surface === 'driver' ? [[ 'expo-location', {
-        locationWhenInUsePermission: 'DrivX uses your location to find nearby trips and show your live route while driving.',
-        locationAlwaysAndWhenInUsePermission: 'DrivX shares your live location with your customer while an assigned booking is active, even when the app is in the background. Sharing stops when the booking ends.',
-        isAndroidBackgroundLocationEnabled: true,
-        isAndroidForegroundServiceEnabled: true,
-        isIosBackgroundLocationEnabled: true,
-      }]] : []),
+      ['expo-maps', { requestLocationPermission: Boolean(locationWhenInUse), locationPermission: locationWhenInUse || undefined }],
+      ['expo-location', {
+        locationWhenInUsePermission: locationWhenInUse,
+        locationAlwaysAndWhenInUsePermission: backgroundLocation,
+        locationAlwaysPermission: backgroundLocation,
+        motionUsagePermission: false,
+        locationFullAccuracyPermission: false,
+        isAndroidBackgroundLocationEnabled: key === 'driver',
+        isAndroidForegroundServiceEnabled: key === 'driver',
+        isIosBackgroundLocationEnabled: hasDriverFeatures,
+      }],
       './plugins/withFirebaseMessagingOverrides',
       ['expo-notifications', {
         defaultChannel: 'drivx_trip_alerts',
@@ -103,6 +116,8 @@ module.exports = ({ config }) => {
         // DrivX uses analytics for fixed screen names, not ad attribution.
         // Also disable Firebase's optional on-device Google Ads conversion data.
         GOOGLE_ADS_ON_DEVICE_CONVERSION_EVENT_DATA_ENABLED: false,
+        GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS: false,
+        GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED: false,
       },
     },
     android: {

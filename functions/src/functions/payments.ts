@@ -5,9 +5,9 @@ import { SUBCOLLECTIONS, driverDuePath, formatINR } from '@drivx/domain';
 import { parseInput, unavailable, failedPrecondition, notFound } from '../lib/errors';
 import { requireDriver } from '../lib/guards';
 import { CALLABLE_OPTIONS, CASHFREE_APP_ID, CASHFREE_SECRET_KEY, PROJECT_ID, PUBLIC_ORIGIN, REGION } from '../lib/config';
-import { db, readDoc, serverTimestamp, writeAuditLog } from '../lib/admin';
+import { db, deleteField, readDoc, serverTimestamp, writeAuditLog } from '../lib/admin';
 import { queueDriverApplicationIfReady } from './driverReview';
-import { ensureOnboardingDue } from '../lib/dues';
+import { ensureOnboardingDue, markDueAndChildrenPaidInTransaction } from '../lib/dues';
 import { releaseOnboardingOrder } from '../lib/onboardingFeeReset';
 import { reconcileDriverDues } from '../lib/reconcileDriverDues';
 import {
@@ -66,14 +66,42 @@ async function handleReleasedOrder(credentials: CashfreeCredentials, orderId: st
   return true;
 }
 
+/** Release a commission checkout only after the gateway confirms it cannot be paid. */
+async function releaseCommissionOrder(uid: string, dueId: string, orderId: string, finalStatus: string) {
+  if (!['EXPIRED', 'TERMINATED', 'NOT_CREATED'].includes(finalStatus)) {
+    throw failedPrecondition('The payment is still pending. Try again after it is resolved.');
+  }
+  const ref = db().doc(driverDuePath(uid, dueId));
+  await db().runTransaction(async (tx) => {
+    const latest = await tx.get(ref);
+    if (!latest.exists || latest.get('status') !== 'unpaid' || latest.get('providerOrderId') !== orderId) {
+      throw failedPrecondition('The payment changed. Refresh and try again.');
+    }
+    if (finalStatus === 'NOT_CREATED' && (latest.get('providerOrderStatus') !== 'CREATING' ||
+      Date.now() - Number(latest.get('orderPlacedAtMs') ?? 0) < 5 * 60_000)) {
+      throw failedPrecondition('The payment is still being prepared. Try again shortly.');
+    }
+    tx.set(db().doc(`driverPaymentOrderHistory/${orderId}`), {
+      driverUid: uid, dueId, orderId, finalStatus,
+      amountPaise: latest.get('totalPaise'), releasedAtMs: serverTimestamp(),
+    });
+    tx.update(ref, {
+      provider: deleteField(), providerOrderId: deleteField(), providerCfOrderId: deleteField(),
+      providerOrderStatus: deleteField(), providerAmountPaise: deleteField(),
+      paymentSessionId: deleteField(), orderPlacedAtMs: deleteField(), updatedAtMs: serverTimestamp(),
+    });
+  });
+}
+
 
 
 export const createPaymentOrder = onCall(
   {
     ...CALLABLE_OPTIONS,
-    // Keep this low-volume money endpoint within the project's current regional CPU quota.
-    cpu: 'gcf_gen1',
-    maxInstances: 1,
+    cpu: 1,
+    concurrency: 20,
+    maxInstances: 5,
+    timeoutSeconds: 60,
     secrets: [CASHFREE_APP_ID, CASHFREE_SECRET_KEY],
   },
   async (request) => {
@@ -123,7 +151,7 @@ export const createPaymentOrder = onCall(
     );
   }
 
-  if (input.dueId === 'onboarding_fee' && typeof due.providerOrderId === 'string' && due.providerOrderId) {
+  if (typeof due.providerOrderId === 'string' && due.providerOrderId) {
     const existingId = due.providerOrderId;
     let existingOrder;
     try { existingOrder = await fetchCashfreeOrder(credentials, existingId); }
@@ -133,7 +161,7 @@ export const createPaymentOrder = onCall(
     }
     if (existingOrder?.orderStatus === 'PAID') {
       await reconcileDriverDues(caller.uid, input.dueId);
-      throw failedPrecondition('The onboarding payment is already confirmed.');
+      throw failedPrecondition('The payment is already confirmed.');
     }
     if (existingOrder?.orderStatus === 'ACTIVE' && existingOrder.paymentSessionId) {
       return {
@@ -141,15 +169,20 @@ export const createPaymentOrder = onCall(
         amountPaise, orderStatus: existingOrder.orderStatus, environment: credentials.environment,
       };
     }
-    await releaseOnboardingOrder(caller.uid, existingId, existingOrder?.orderStatus ?? 'NOT_CREATED');
+    const finalStatus = existingOrder?.orderStatus ?? 'NOT_CREATED';
+    if (input.dueId === 'onboarding_fee') {
+      await releaseOnboardingOrder(caller.uid, existingId, finalStatus);
+    } else {
+      await releaseCommissionOrder(caller.uid, input.dueId, existingId, finalStatus);
+    }
     due = await readDoc(path);
-    if (!due || due.status !== 'unpaid') throw failedPrecondition('The onboarding payment changed. Refresh and try again.');
+    if (!due || due.status !== 'unpaid') throw failedPrecondition('The payment changed. Refresh and try again.');
     amountPaise = Number(due.totalPaise ?? 0);
-    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw failedPrecondition('The onboarding fee is invalid.');
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw failedPrecondition('The payment amount is invalid.');
   }
 
   const orderId = cashfreeOrderIdFor(caller.uid, input.dueId);
-  if (input.dueId === 'onboarding_fee') {
+  {
     // Reserve the order before contacting Cashfree. Reset and simultaneous
     // checkout requests must see this reservation before changing the amount.
     await db().runTransaction(async (tx) => {
@@ -157,7 +190,7 @@ export const createPaymentOrder = onCall(
       const latest = await tx.get(ref);
       if (!latest.exists || latest.get('status') !== 'unpaid' || latest.get('providerOrderId') ||
         Number(latest.get('totalPaise')) !== amountPaise) {
-        throw failedPrecondition('The onboarding fee or checkout changed. Refresh and try again.');
+        throw failedPrecondition('The payment or checkout changed. Refresh and try again.');
       }
       tx.update(ref, {
         provider: 'cashfree', providerOrderId: orderId, providerOrderStatus: 'CREATING',
@@ -176,7 +209,7 @@ export const createPaymentOrder = onCall(
     returnUrl: `${PUBLIC_ORIGIN}/driver/documents?order_id={order_id}`,
     notifyUrl: `https://${REGION}-${PROJECT_ID}.cloudfunctions.net/paymentWebhook`,
   });
-  if (input.dueId === 'onboarding_fee' && (order.orderId !== orderId || order.amountPaise !== amountPaise)) {
+  if (order.orderId !== orderId || order.amountPaise !== amountPaise) {
     throw failedPrecondition('The new checkout amount could not be verified.');
   }
 
@@ -190,18 +223,16 @@ export const createPaymentOrder = onCall(
     orderPlacedAtMs: serverTimestamp(),
     updatedAtMs: serverTimestamp(),
   };
-  if (input.dueId === 'onboarding_fee') {
+  {
     await db().runTransaction(async (tx) => {
       const ref = db().doc(path);
       const latest = await tx.get(ref);
       if (!latest.exists || latest.get('status') !== 'unpaid' || latest.get('providerOrderId') !== orderId ||
         !['CREATING', 'ACTIVE'].includes(String(latest.get('providerOrderStatus')))) {
-        throw failedPrecondition('The onboarding checkout changed. Refresh and try again.');
+        throw failedPrecondition('The checkout changed. Refresh and try again.');
       }
       tx.update(ref, orderUpdate);
     });
-  } else {
-    await db().doc(path).update(orderUpdate);
   }
 
   console.log(
@@ -239,12 +270,9 @@ export const createPaymentOrder = onCall(
 export const paymentWebhook = onRequest(
   {
     region: 'asia-south1',
-    // This endpoint handles low-volume payment callbacks. Gen-1 CPU defaults
-    // keep the Gen-2 service inside the project's current Cloud Run CPU quota;
-    // webhook requests are serialized per instance, with retries handled by
-    // Cashfree if a burst briefly exceeds the available instances.
-    cpu: 'gcf_gen1',
-    maxInstances: 1,
+    cpu: 1,
+    concurrency: 20,
+    maxInstances: 3,
     timeoutSeconds: 60,
     secrets: [CASHFREE_APP_ID, CASHFREE_SECRET_KEY],
   },
@@ -464,7 +492,7 @@ export const paymentWebhook = onRequest(
     if (latest.providerOrderId !== orderId) return 'order_changed' as const;
     if (order.amountPaise !== Number(latest.totalPaise)) return 'amount_mismatch' as const;
 
-    tx.update(dueDoc.ref, {
+    await markDueAndChildrenPaidInTransaction(tx, dueDoc.ref, latestSnapshot, {
       status: 'paid',
       method,
       reference,

@@ -14,6 +14,7 @@ import { isDeadSession, callFunction } from '@drivx/firebase-client';
 import { firebase, drivxAuth } from '../../lib/firebase';
 import { appSurface } from '../../lib/appSurface';
 import { syncDriverLocationTask } from '../driver/locationTask';
+import { detachPushForSignOut } from '../customer/pushNotifications';
 
 export type AuthStatus = 'initializing' | 'signed_out' | 'signed_in';
 
@@ -378,10 +379,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!surfacesForBuild(claims).includes(next)) {
         throw new Error(`This account cannot open the ${next} app.`);
       }
+      if (user && surface !== next) await detachPushForSignOut(user, surface);
       await AsyncStorage.setItem(SURFACE_KEY, next);
       return adopt(firebase().auth.currentUser);
     },
-    [adopt, claims],
+    [adopt, claims, surface, user],
   );
 
   const value = useMemo<Session>(
@@ -399,6 +401,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (uid) void AsyncStorage.setItem(profileDraftKey(uid), JSON.stringify(draft)).catch(() => undefined);
       },
       signOut: async () => {
+        if (user) await detachPushForSignOut(user, surface);
         try {
           await syncDriverLocationTask(null, user?.uid);
         } catch {

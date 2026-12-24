@@ -35,11 +35,19 @@ service firebase.storage {
       );
     }
 
-    function uploadAllowed() {
+    // Restrict uploads to raster photo formats and PDF. SVG can contain
+    // active content, even when its declared MIME type begins with image/.
+    function photoAllowed() {
       return request.resource.size < 8 * 1024 * 1024 &&
-        request.resource.contentType.matches('image/.*|application/pdf') &&
-        // Files must be opaque to the CDN-less client; no HTML or scripts.
-        !request.resource.contentType.matches('text/html|application/javascript');
+        request.resource.contentType.matches(
+          'image/(jpeg|jpg|pjpeg|png|x-png|heic|heif|heic-sequence|heif-sequence|webp|avif|gif)'
+        );
+    }
+
+    function uploadAllowed() {
+      return photoAllowed() ||
+        (request.resource.size < 8 * 1024 * 1024 &&
+          request.resource.contentType == 'application/pdf');
     }
 
     // drivers/{driverUid}/{documentId} — mirrors the Firestore metadata doc.
@@ -55,7 +63,7 @@ service firebase.storage {
     // admin-curated copy is written by Cloud Functions.
     match /avatars/{uid}/{fileName} {
       allow read: if signedIn();
-      allow write: if request.auth != null && request.auth.uid == uid && uploadAllowed();
+      allow write: if request.auth != null && request.auth.uid == uid && photoAllowed();
     }
 
     // Recorded GPS traces, retained only for dispute resolution.

@@ -43,7 +43,7 @@ function fare(subtotalPaise: number, lines?: FareLineItem[]): Receipt {
 
 describe('driver due kinds', () => {
   it('bills both the one-time fee and a per-booking commission', () => {
-    expect(DRIVER_DUE_KINDS).toEqual(['onboarding_fee', 'commission', 'late_arrival_penalty']);
+    expect(DRIVER_DUE_KINDS).toEqual(['onboarding_fee', 'commission', 'late_arrival_penalty', 'speed_penalty', 'daily_settlement']);
   });
 
   it('defaults the onboarding fee to ₹500 plus 5% GST', () => {

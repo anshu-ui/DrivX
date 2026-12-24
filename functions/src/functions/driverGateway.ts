@@ -6,13 +6,14 @@ import { callerFromVerifiedToken, requireAdminCaller, requireCustomerCaller, req
 import { acceptDutyTermsForCaller } from './duty';
 import { publishCustomerLocationForCaller, publishDriverLocationForCaller, respondToAssignmentForCaller, setAvailabilityForCaller, startTripApproachForCaller } from './dispatch';
 import { cancelBookingForCaller, previewCouponForCaller, registerDeviceTokenForCaller, unregisterDeviceTokenForCaller } from './bookings';
-import { customerContactForAssignedDriverCaller, tripCodesForCustomer } from './trip';
+import { confirmArrivalForCaller, customerContactForAssignedDriverCaller, tripCodesForCustomer, verifyTripOtpForCaller } from './trip';
 import { rateTripForCaller } from './ratings';
 import { resolvePlaceForCaller, reverseGeocodeForCaller, searchPlacesForCaller } from './places';
 import { claimDriverReferralCodeForCaller, claimReferralCodeForCaller, getRewardsForCaller, manageRewardsAdminForCaller, requestDriverRewardPayoutForCaller } from './rewards';
 import { createTripTrackingShareForCaller, readPublicTripTracking, trackingSharePage } from './tripTrackingShare';
 import { manageAdminAnnouncementsForCaller, generateAdminAnnouncementForCaller } from './adminAnnouncements';
 import { manageAdminCustomersForCaller } from './adminCustomers';
+import { searchAdminDriversForCaller } from './adminDriverSearch';
 import { askAppSupportForCaller } from './whatsappProcessor';
 import { replySupportTicketForCaller } from './supportTickets';
 import { getAdminDriverEarningsReportForCaller, getDriverEarningsSummaryForCaller } from './driverEarnings';
@@ -37,6 +38,10 @@ import {
 } from './insights';
 
 const handlers = {
+  verifyTripOtp: (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    verifyTripOtpForCaller(requireDriverCaller(callerFromVerifiedToken(uid, claims)), data),
+  confirmArrival: (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    confirmArrivalForCaller(callerFromVerifiedToken(uid, claims), data),
   listOperationsSignals: (uid: string, claims: Record<string, unknown>) => listOperationsSignalsForCaller(callerFromVerifiedToken(uid, claims)),
   getSignalFeedback: (uid: string, claims: Record<string, unknown>, data: unknown) => getSignalFeedbackForCaller(callerFromVerifiedToken(uid, claims), data),
   reviewOperationsSignal: (uid: string, claims: Record<string, unknown>, data: unknown) => reviewOperationsSignalForCaller(callerFromVerifiedToken(uid, claims), data),
@@ -122,6 +127,8 @@ const handlers = {
     manageRewardsAdminForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
   manageAdminCustomers: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     manageAdminCustomersForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
+  searchAdminDrivers: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
+    searchAdminDriversForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
   generateAdminAnnouncement: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
     generateAdminAnnouncementForCaller(requireAdminCaller(callerFromVerifiedToken(uid, claims)), data),
   manageAdminAnnouncements: async (uid: string, claims: Record<string, unknown>, data: unknown) =>
@@ -155,7 +162,7 @@ const customerActions = new Set([
   'searchPlaces', 'resolvePlace', 'reverseGeocode', 'claimReferralCode',
 ]);
 const driverActions = new Set(['markTripStopReached','submitTripCondition', 'releaseTripForBackup', 'claimDriverReferralCode', 'requestDriverRewardPayout', 'getDriverEarningsSummary', 'getEarningGoal', 'setEarningGoal']);
-const adminActions = new Set(['reviewOperationsSignal', 'manageAdminCustomers', 'generateAdminAnnouncement', 'adminReleaseTripForBackup', 'getBackupDispatch', 'saveBackupPolicy', 'manageBusinessAccount', 'manageBusinessMember', 'listBusinessAccounts', 'getBusinessStatement', 'saveFareReview', 'runSystemHealth', 'manageRewardsAdmin', 'manageAdminAnnouncements', 'getAdminDriverEarningsReport', 'getPaymentRecovery', 'refreshPaymentRecovery']);
+const adminActions = new Set(['reviewOperationsSignal', 'manageAdminCustomers', 'searchAdminDrivers', 'generateAdminAnnouncement', 'adminReleaseTripForBackup', 'getBackupDispatch', 'saveBackupPolicy', 'manageBusinessAccount', 'manageBusinessMember', 'listBusinessAccounts', 'getBusinessStatement', 'saveFareReview', 'runSystemHealth', 'manageRewardsAdmin', 'manageAdminAnnouncements', 'getAdminDriverEarningsReport', 'getPaymentRecovery', 'refreshPaymentRecovery']);
 const staffActions = new Set(['listOperationsSignals', 'getSignalFeedback', 'getServiceQuality', 'getDemandForecast', 'inspectFare', 'listFareReviews', 'getSystemHealth', 'getOperationsMonitor', 'getBookingConversion', 'getDemandMap']);
 // Device-token operations need a valid Firebase identity but are available to
 // both customer and driver accounts. Helpers scope writes to that token's uid.
@@ -183,8 +190,10 @@ export const driverGateway = onRequest(
   {
     region: CALLABLE_OPTIONS.region,
     memory: CALLABLE_OPTIONS.memory,
+    // Keep this shared gateway within the regional CPU quota. Six fractional
+    // instances allow live-location requests to scale beyond a single slot.
     cpu: CALLABLE_OPTIONS.cpu,
-    maxInstances: CALLABLE_OPTIONS.maxInstances,
+    maxInstances: 6,
     timeoutSeconds: CALLABLE_OPTIONS.timeoutSeconds,
     cors: CALLABLE_OPTIONS.cors,
     invoker: 'public',

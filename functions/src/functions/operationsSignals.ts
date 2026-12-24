@@ -70,7 +70,7 @@ export const sweepPickupDelays = onSchedule({ region: REGION, schedule: 'every 5
 });
 
 export const recordBookingReviewSignals = onDocumentUpdated({ region: REGION, document: 'bookings/{bookingId}',
-  memory: '256MiB', retry: true }, async (event) => {
+  memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1, retry: true }, async (event) => {
   const before = event.data?.before.data();
   const after = event.data?.after.data();
   if (!after || before?.status === after.status) return;

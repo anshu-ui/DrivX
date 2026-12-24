@@ -168,7 +168,7 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
         )}
       </View>
 
-      {dues.rows.map((row) => (
+      {dues.rows.filter((row) => !row.dailySettlementDueId).map((row) => (
         <DueRow key={row.id} row={row} />
       ))}
 
@@ -216,6 +216,8 @@ function DuesCard({ documentsReady, missingDocuments, profile }: {
 function DueRow({ row }: { row: DriverDueRow }) {
   const theme = useTheme();
   const paid = row.status === 'paid';
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const accruing = !paid && (row.kind === 'commission' || row.kind === 'speed_penalty') && row.settlementDay === today;
   const commissionTaxRows = row.kind === 'commission' && row.gstType
     ? gstLines('commission', row.gstPaise, row.gstRate, row.gstType)
     : [{ label: `${row.kind === 'commission' ? 'GST on commission' : 'GST'} (${Math.round(row.gstRate * 100)}%)`, paise: row.gstPaise }];
@@ -242,7 +244,7 @@ function DueRow({ row }: { row: DriverDueRow }) {
         <Text variant="bodyStrong" tone="default">
           {row.title}
         </Text>
-        <StatusPill label={paid ? 'paid' : 'to pay'} tone={paid ? 'success' : 'warning'} />
+        <StatusPill label={paid ? 'paid' : accruing ? 'accruing today' : 'to pay'} tone={paid ? 'success' : accruing ? 'neutral' : 'warning'} />
       </View>
 
       <Text variant="caption" tone="muted">
@@ -250,21 +252,37 @@ function DueRow({ row }: { row: DriverDueRow }) {
           ? `Trip remittance${
               row.rate === null ? '' : ` · ${Math.round(row.rate * 100)}% of the fare`
             }${row.bookingId ? ` · booking ${row.bookingId}` : ''}`
-          : 'Charged once, when you first file your papers'}
+          : row.kind === 'daily_settlement'
+            ? 'End-of-day total · commission and Admin-approved safety penalties'
+            : row.kind === 'speed_penalty'
+              ? `DrivX safety penalty · ${row.bookingId ? `trip ${row.bookingId}` : 'active trip'}`
+              : row.kind === 'late_arrival_penalty'
+                ? 'Late-start penalty'
+                : 'Charged once, when you first file your papers'}
       </Text>
 
       <View style={{ gap: theme.spacing.xs }}>
-        <FeeLine
-          label={row.kind === 'commission' ? `Commission (${Math.round((row.rate ?? 0) * 100)}%)` : 'Onboarding fee'}
-          value={formatINR(row.basePaise)}
-        />
-        {commissionTaxRows.map((line) => <FeeLine key={line.label} label={line.label} value={formatINR(line.paise)} />)}
+        {row.kind === 'daily_settlement' ? <>
+          <FeeLine label="Commission" value={formatINR(row.commissionPaise)} />
+          <FeeLine label="Admin-approved speed penalties" value={formatINR(row.speedPenaltyPaise)} />
+          {row.gstPaise > 0 ? <FeeLine label="Commission GST" value={formatINR(row.gstPaise)} /> : null}
+          {row.fareTaxPaise > 0 ? <FeeLine label="Customer fare GST to remit" value={formatINR(row.fareTaxPaise)} /> : null}
+          {row.childBreakdown.map((part) => <FeeLine key={`${part.bookingId ?? ''}-${part.title}`} label={`${part.title}${part.bookingId ? ` · ${part.bookingId}` : ''}`} value={formatINR(part.totalPaise)} />)}
+        </> : <>
+          <FeeLine
+            label={row.kind === 'commission' ? `Commission (${Math.round((row.rate ?? 0) * 100)}%)` : row.kind === 'speed_penalty' ? 'Safety penalty' : row.kind === 'late_arrival_penalty' ? 'Late-start penalty' : 'Onboarding fee'}
+            value={formatINR(row.basePaise)}
+          />
+          {row.kind === 'commission' ? commissionTaxRows.map((line) => <FeeLine key={line.label} label={line.label} value={formatINR(line.paise)} />) : null}
+        </>}
         {row.kind === 'commission' ? <>
           {fareTaxRows.map((line) => <FeeLine key={line.label} label={line.label} value={formatINR(line.paise)} />)}
           {row.tdsPaise > 0 ? <FeeLine label={`Legacy TDS (${Math.round(row.tdsRate * 100)}%)`} value={formatINR(row.tdsPaise)} /> : null}
         </> : null}
         <FeeLine label="Total" value={formatINR(row.totalPaise)} strong />
       </View>
+
+      {accruing ? <Text variant="caption" tone="muted">This trip’s remittance is accumulating for your one combined end-of-day settlement. It won’t block today’s bookings.</Text> : null}
 
       {paid ? (
         <Text variant="caption" tone="muted">

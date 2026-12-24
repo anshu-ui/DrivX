@@ -6,7 +6,7 @@ import { authAdmin, bucket, db, epochMs, rtdb, serverTimestamp, writeAuditLog } 
 import { CALLABLE_OPTIONS, CASHFREE_APP_ID, CASHFREE_SECRET_KEY } from '../lib/config';
 import { failedPrecondition, notFound, parseInput } from '../lib/errors';
 import { requireAdmin, requireStaffCaller, type Caller } from '../lib/guards';
-import { prepareOnboardingFeeForReset } from '../lib/onboardingFeeReset';
+import { clearUnpaidOnboardingFeeForReset } from '../lib/onboardingFeeReset';
 
 const reason = z.string().trim().min(8).max(400);
 
@@ -193,26 +193,23 @@ export const resetDriverOnboarding = onCall({
   const profileSnap = await profileRef.get();
   if (!profileSnap.exists) throw notFound('Driver profile not found.');
 
-  const [bookings, dues, onboardingDue, documents] = await Promise.all([
+  const [bookings, dues, documents] = await Promise.all([
     db().collection('bookings').where('assignedDriverUid', '==', input.driverUid)
       .where('status', 'in', [...DRIVER_ON_DUTY_STATUSES]).limit(1).get(),
     profileRef.collection('dues').get(),
-    profileRef.collection('dues').doc('onboarding_fee').get(),
     profileRef.collection('documents').get(),
   ]);
   const active = bookings.docs[0];
   if (active) throw failedPrecondition(`Finish active booking ${String(active.get('reference') ?? active.id)} before resetting this driver.`);
   const unpaidCommission = dues.docs.find((row) => row.get('kind') === 'commission' && row.get('status') === 'unpaid');
   if (unpaidCommission) throw failedPrecondition('Clear this driver’s trip remittances before resetting onboarding.');
-  await prepareOnboardingFeeForReset(input.driverUid);
-  const fee = (await onboardingDue.ref.get()).data() ?? {};
-
   const filePaths = documents.docs
     .flatMap((row) => [row.get('storagePath'), row.get('backStoragePath')])
     .filter((path): path is string => typeof path === 'string' && path.length > 0);
   if (filePaths.some((path) => !path.startsWith(`drivers/${input.driverUid}/`) && !path.startsWith(`avatars/${input.driverUid}/`))) {
     throw failedPrecondition('A document has an unexpected storage path. Review it before resetting onboarding.');
   }
+  const feeReset = await clearUnpaidOnboardingFeeForReset(input.driverUid, actor.uid, input.reason);
   await Promise.all(filePaths.map((path) => bucket().file(path).delete({ ignoreNotFound: true })));
   await bucket().deleteFiles({ prefix: `avatars/${input.driverUid}/` });
   await bucket().deleteFiles({ prefix: `drivers/${input.driverUid}/` });
@@ -257,11 +254,11 @@ export const resetDriverOnboarding = onCall({
     action: 'driver_onboarding_reset',
     targetType: 'driver',
     targetId: input.driverUid,
-    before: { verificationStatus: profileSnap.get('verificationStatus'), driverId: profileSnap.get('driverId') ?? null, documentCount: documents.size, onboardingFeeStatus: fee.status ?? null },
-    after: { verificationStatus: 'not_started', driverId: null, documentCount: 0, onboardingFeeStatus: fee.status ?? null },
+    before: { verificationStatus: profileSnap.get('verificationStatus'), driverId: profileSnap.get('driverId') ?? null, documentCount: documents.size },
+    after: { verificationStatus: 'not_started', driverId: null, documentCount: 0, onboardingFeeReset: feeReset },
     reason: input.reason,
   });
-  return { reset: true, documentsRemoved: documents.size, paidOnboardingFeePreserved: fee.status === 'paid', uid: input.driverUid };
+  return { reset: true, documentsRemoved: documents.size, paidOnboardingFeePreserved: feeReset === 'paid_preserved', feeReset, uid: input.driverUid };
 });
 
 /** Suspend/reactivate a driver without deleting their identity, history, or wallet ledger. */

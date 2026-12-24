@@ -26,8 +26,7 @@ export function NotificationLiveAlert({ surface }: { surface: 'customer' | 'driv
       now - item.createdAtMs < 60_000,
     );
     for (const item of data) seen.current.add(item.id);
-    if (fresh) {
-      markInboxAlertShown(fresh.id);
+    if (fresh && markInboxAlertShown(fresh.id)) {
       setAlert(fresh);
     }
   }, [data]);

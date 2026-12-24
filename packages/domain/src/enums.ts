@@ -135,7 +135,7 @@ export type DriverDueStatus = (typeof DRIVER_DUE_STATUSES)[number];
  * trip that has actually been driven, so there is exactly one row per completed
  * booking rather than one row per driver.
  */
-export const DRIVER_DUE_KINDS = ['onboarding_fee', 'commission', 'late_arrival_penalty'] as const;
+export const DRIVER_DUE_KINDS = ['onboarding_fee', 'commission', 'late_arrival_penalty', 'speed_penalty', 'daily_settlement'] as const;
 export type DriverDueKind = (typeof DRIVER_DUE_KINDS)[number];
 
 /**

@@ -51,7 +51,7 @@ const emulatorBound = new WeakSet<Functions>();
 const hostingCallableNames = new Set([
   'listOperationsSignals', 'reviewOperationsSignal', 'getSignalFeedback',
   'suggestTripPickupTimes', 'previewTripChange', 'respondTripChange', 'manageTripTemplate', 'getTripTemplates', 'getDriverDutyCalendar',
-  'manageAdminCustomers', 'generateAdminAnnouncement',
+  'manageAdminCustomers', 'searchAdminDrivers', 'generateAdminAnnouncement',
   'markTripStopReached',
   'submitTripCondition', 'getTripCondition', 'getTripConditionPhoto',
   'releaseTripForBackup', 'adminReleaseTripForBackup', 'getBackupDispatch', 'saveBackupPolicy',
@@ -70,6 +70,8 @@ const hostingCallableNames = new Set([
   'publishCustomerLocation',
   'respondToAssignment',
   'startTripApproach',
+  'confirmArrival',
+  'verifyTripOtp',
   'cancelBooking',
   'previewCoupon',
   'tripCodes',
@@ -228,14 +230,20 @@ async function callHostingGateway<Request, Response>(
           ? 'permission-denied'
           : httpResponse.status === 404
             ? 'not-found'
-            : httpResponse.status === 504
-              ? 'deadline-exceeded'
-              : 'internal';
+            : httpResponse.status === 429
+              ? 'resource-exhausted'
+              : httpResponse.status === 503
+                ? 'unavailable'
+                : httpResponse.status === 504
+                  ? 'deadline-exceeded'
+                  : 'internal';
     const message = typeof body?.error?.message === 'string'
       ? body.error.message
       : code === 'unauthenticated'
-        ? 'Your sign-in has expired. Sign in again to cancel this trip.'
-        : `${functionName} failed with HTTP ${httpResponse.status}.`;
+        ? 'Your sign-in has expired. Sign in again to continue.'
+        : code === 'resource-exhausted'
+          ? 'DrivX is busy right now. Please wait a moment and try again.'
+          : `${functionName} failed with HTTP ${httpResponse.status}.`;
     throw new FunctionCallError(code, message, functionName);
   }
 
@@ -249,7 +257,7 @@ async function callHostingGateway<Request, Response>(
  * Calls a v2 callable and returns its data. Errors surface as
  * `FunctionCallError` with the server's own code and message intact.
  */
-export async function callFunction<Request, Response>(
+async function callFunctionOnce<Request, Response>(
   clients: FirebaseClients,
   functionName: string,
   data: Request,
@@ -267,5 +275,24 @@ export async function callFunction<Request, Response>(
     return response.data;
   } catch (error) {
     throw toFunctionError(functionName, error);
+  }
+}
+
+/** Arrival is idempotent on the server, so a transient overload can be retried once.
+ * Other actions may change money or state and are never retried here.
+ */
+export async function callFunction<Request, Response>(
+  clients: FirebaseClients,
+  functionName: string,
+  data: Request,
+  options?: HttpsCallableOptions,
+): Promise<Response> {
+  try {
+    return await callFunctionOnce<Request, Response>(clients, functionName, data, options);
+  } catch (error) {
+    if (functionName !== 'confirmArrival' || !(error instanceof FunctionCallError) ||
+      !['resource-exhausted', 'unavailable', 'deadline-exceeded'].includes(error.code)) throw error;
+    await new Promise<void>((resolve) => setTimeout(resolve, 1000 + Math.random() * 600));
+    return callFunctionOnce<Request, Response>(clients, functionName, data, options);
   }
 }

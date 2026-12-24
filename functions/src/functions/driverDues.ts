@@ -5,8 +5,8 @@ import { CALLABLE_OPTIONS } from '../lib/config';
 import { requireAdmin } from '../lib/guards';
 import { uidSchema, zodEnum } from '../lib/validate';
 import { failedPrecondition, notFound, parseInput } from '../lib/errors';
-import { db, readDoc, serverTimestamp, writeAuditLog } from '../lib/admin';
-import { outstandingDues } from '../lib/dues';
+import { db, serverTimestamp, writeAuditLog } from '../lib/admin';
+import { markDueAndChildrenPaidInTransaction, outstandingDues } from '../lib/dues';
 import { queueDriverApplicationIfReady } from './driverReview';
 
 const input = z.object({
@@ -32,23 +32,24 @@ export const recordDriverDuePayment = onCall({ ...CALLABLE_OPTIONS, cpu: 'gcf_ge
   const data = parseInput(input, request.data);
 
   const dueRef = db().doc(`driverProfiles/${data.driverUid}/dues/${data.dueId}`);
-  const due = await readDoc(dueRef.path);
-  if (!due) throw notFound('That driver has no charge with that id, so there is nothing to record.');
-  if (due.status === 'paid') {
-    throw failedPrecondition(
-      `This ${formatINR(Number(due.totalPaise ?? 0))} charge was already recorded as paid${
-        due.recordedByUid ? ` by ${String(due.recordedByUid)}` : ''
-      }. Do not collect it twice.`,
-    );
-  }
-
-  await dueRef.update({
-    status: 'paid',
-    method: data.method,
-    reference: data.reference,
-    recordedByUid: actor.uid,
-    recordedAtMs: serverTimestamp(),
-    updatedAtMs: serverTimestamp(),
+  const dueSnapshot = await dueRef.get();
+  if (!dueSnapshot.exists) throw notFound('That driver has no charge with that id, so there is nothing to record.');
+  const due = dueSnapshot.data() ?? {};
+  await db().runTransaction(async (transaction) => {
+    const latest = await transaction.get(dueRef);
+    if (!latest.exists) throw notFound('That driver has no charge with that id, so there is nothing to record.');
+    if (latest.get('status') === 'paid') {
+      throw failedPrecondition(
+        `This ${formatINR(Number(latest.get('totalPaise') ?? 0))} charge was already recorded as paid${
+          latest.get('recordedByUid') ? ` by ${String(latest.get('recordedByUid'))}` : ''
+        }. Do not collect it twice.`,
+      );
+    }
+    await markDueAndChildrenPaidInTransaction(transaction, dueRef, latest, {
+      status: 'paid', method: data.method, reference: data.reference,
+      recordedByUid: actor.uid, recordedAtMs: serverTimestamp(), updatedAtMs: serverTimestamp(),
+      settledBy: 'admin',
+    });
   });
 
   const remaining = await outstandingDues(data.driverUid);

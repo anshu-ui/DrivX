@@ -1,8 +1,8 @@
 import Constants from 'expo-constants';
-import { createElement, useCallback, useEffect, useMemo, useRef } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppleMaps, GoogleMaps } from 'expo-maps';
-import { Platform, View } from 'react-native';
-import { Card, Text, useTheme } from '@drivx/ui';
+import { Linking, Platform, View } from 'react-native';
+import { Button, Card, Text, useTheme } from '@drivx/ui';
 import type { Place } from '@drivx/domain';
 import type { LiveDriverFix } from './liveLocation';
 import { trackAppHealthEvent } from '../../lib/analytics';
@@ -40,6 +40,8 @@ export function TripMapPanel({
 }) {
   const theme = useTheme();
   const nativeMapReportedRef = useRef(false);
+  const [androidMapState, setAndroidMapState] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  const [mapAttempt, setMapAttempt] = useState(0);
   const pickupPoint = coordinates(pickup);
   const destinationPoint = coordinates(destination);
   const stopPoints = stops.map(coordinates).filter((point) => point !== null);
@@ -85,9 +87,19 @@ export function TripMapPanel({
       reportNativeMapOutcome('failure', 'map_key_missing');
       return undefined;
     }
-    const timeout = setTimeout(() => reportNativeMapOutcome('failure', 'map_load_timeout'), 20_000);
+    if (Platform.OS === 'android' && androidMapState !== 'loading') return undefined;
+    const timeout = setTimeout(() => {
+      reportNativeMapOutcome('failure', 'map_load_timeout');
+      if (Platform.OS === 'android') setAndroidMapState('failed');
+    }, 20_000);
     return () => clearTimeout(timeout);
-  }, [extra?.mapsAndroidConfigured, reportNativeMapOutcome]);
+  }, [androidMapState, extra?.mapsAndroidConfigured, mapAttempt, reportNativeMapOutcome]);
+
+  const retryMap = () => {
+    nativeMapReportedRef.current = false;
+    setAndroidMapState('loading');
+    setMapAttempt((attempt) => attempt + 1);
+  };
 
   const waypointQuery = stopPoints.length ? '&waypoints=' + encodeURIComponent(stopPoints.map((p) => p.latitude + ',' + p.longitude).join('|')) : '';
   const webMapUrl = pickupPoint && destinationPoint
@@ -106,12 +118,13 @@ export function TripMapPanel({
             : 'Pickup and destination on the map. Driver position appears after they share a live fix.'}
         </Text>
       </View> : null}
-      {Platform.OS === 'android' && !extra?.mapsAndroidConfigured ? (
-        <View style={{ height, backgroundColor: theme.colors.surfaceMuted, padding: theme.spacing.md, justifyContent: 'center', gap: theme.spacing.xs }}>
-          <Text variant="label" tone="brand">Map key required on Android</Text>
-          <Text variant="caption" tone="muted">Add a restricted Google Maps SDK for Android key as GOOGLE_MAPS_ANDROID_API_KEY, then rebuild the app. The driver’s live GPS stream will display here.</Text>
-          <Text variant="caption" tone="faint">For now: {pickup?.label ?? 'Pickup'}{destination?.label ? ` → ${destination.label}` : ''}</Text>
-        </View>
+      {Platform.OS === 'android' && (!extra?.mapsAndroidConfigured || androidMapState === 'failed') ? (
+        <MapUnavailable
+          height={height}
+          pickup={pickup}
+          destination={routeMode === 'trip' ? destination : null}
+          onRetry={extra?.mapsAndroidConfigured ? retryMap : undefined}
+        />
       ) : Platform.OS === 'ios' ? (
         <AppleMaps.View
           style={{ height, width: '100%' }}
@@ -130,6 +143,7 @@ export function TripMapPanel({
         />
       ) : Platform.OS === 'android' ? (
         <GoogleMaps.View
+          key={mapAttempt}
           style={{ height, width: '100%' }}
           cameraPosition={{ coordinates: centre, zoom }}
           markers={[
@@ -140,7 +154,10 @@ export function TripMapPanel({
             ...(customerPoint ? [{ id: 'customer', coordinates: customerPoint, title: customerFix?.stale ? 'Customer · last update is stale' : 'Customer', snippet: 'Live customer location' }] : []),
           ]}
           polylines={polylines}
-          onMapLoaded={() => reportNativeMapOutcome('success')}
+          onMapLoaded={() => {
+            setAndroidMapState('loaded');
+            reportNativeMapOutcome('success');
+          }}
           properties={{
             isMyLocationEnabled: false,
             mapStyleOptions: {
@@ -175,6 +192,39 @@ export function TripMapPanel({
         </View>
       )}
     </Card>
+  );
+}
+
+function MapUnavailable({
+  height, pickup, destination, onRetry,
+}: {
+  height: number;
+  pickup: Place | null | undefined;
+  destination: Place | null | undefined;
+  onRetry?: () => void;
+}) {
+  const theme = useTheme();
+  const [openFailed, setOpenFailed] = useState(false);
+  const start = coordinates(pickup);
+  const end = coordinates(destination);
+  const target = end ?? start;
+  const point = (p: { latitude: number; longitude: number }) => encodeURIComponent(`${p.latitude},${p.longitude}`);
+  const url = start && end
+    ? `https://www.google.com/maps/dir/?api=1&origin=${point(start)}&destination=${point(end)}&travelmode=driving`
+    : target ? `https://www.google.com/maps/search/?api=1&query=${point(target)}` : null;
+  return (
+    <View style={{ minHeight: height, backgroundColor: theme.colors.surfaceMuted, padding: theme.spacing.md, justifyContent: 'center', gap: theme.spacing.xs }}>
+      <Text variant="label" tone="brand">Map unavailable</Text>
+      <Text variant="caption" tone="muted">Check your internet connection. Trip addresses are still available below.</Text>
+      {pickup ? <Text variant="caption">Pickup · {pickup.label}</Text> : null}
+      {destination ? <Text variant="caption">Destination · {destination.label}</Text> : null}
+      {onRetry ? <Button label="Retry map" appearance="secondary" size="sm" onPress={onRetry} /> : null}
+      {url ? <Button label="Open in Google Maps" appearance="secondary" size="sm" onPress={() => {
+        setOpenFailed(false);
+        void Linking.openURL(url).catch(() => setOpenFailed(true));
+      }} /> : null}
+      {openFailed ? <Text variant="caption" tone="muted">Could not open Google Maps. Please try again.</Text> : null}
+    </View>
   );
 }
 

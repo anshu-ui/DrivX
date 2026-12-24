@@ -4,6 +4,8 @@ import { REGION } from '../lib/config';
 import { DISPATCH_LOCATION_MAX_AGE_MS, RTDB_RETENTION } from '@drivx/domain';
 import { offerTrip } from '../lib/dispatch';
 import { deliverInbox } from '../lib/notify';
+import { previousIndiaSettlementDay, createDailySettlement } from '../lib/dues';
+import { SUBCOLLECTIONS } from '@drivx/domain';
 
 /**
  * Stale-location sweeper.
@@ -18,7 +20,7 @@ import { deliverInbox } from '../lib/notify';
  * rather than by a second implementation here.
  */
 export const sweepStaleLocationData = onSchedule(
-  { region: REGION, schedule: 'every 15 minutes', memory: '256MiB' },
+  { region: REGION, schedule: 'every 15 minutes', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 },
   async () => {
     const now = Date.now();
     const dbRef = rtdb();
@@ -32,13 +34,22 @@ export const sweepStaleLocationData = onSchedule(
 
     const expiredValues = (expiredBookings.val() ?? {}) as Record<string, { driverUid?: unknown }>;
     const bookingKeys: string[] = Object.keys(expiredValues);
-    await Promise.all(bookingKeys.flatMap((key) => {
+    await Promise.all(bookingKeys.map(async (key) => {
       const driverUid = typeof expiredValues[key]?.driverUid === 'string' ? String(expiredValues[key]!.driverUid) : null;
-      return [
-        dbRef.ref(`activeBookings/${key}`).remove(),
-        dbRef.ref(`authz/${key}/trackingEnabled`).set(false),
+      const activeRef = dbRef.ref(`activeBookings/${key}`);
+      const result = await activeRef.transaction((current) => {
+        if (!current || Number(current.expiresAtMs ?? 0) > now) return undefined;
+        return null;
+      });
+      if (!result.committed) return;
+
+      const bookingSnap = await db().doc(`bookings/${key}`).get();
+      const bookingStatus = String(bookingSnap.data()?.status ?? '');
+      const isTerminal = !bookingSnap.exists || ['completed', 'cancelled', 'no_show', 'expired'].includes(bookingStatus);
+      await Promise.all([
+        ...(isTerminal ? [dbRef.ref(`authz/${key}/trackingEnabled`).set(false)] : []),
         ...(driverUid ? [dbRef.ref(`driverLocations/${driverUid}`).remove()] : []),
-      ];
+      ]);
     }));
 
     // A driver location older than the staleness window is not a live position.
@@ -81,7 +92,7 @@ export const sweepStaleLocationData = onSchedule(
 
 /** Remove dispatch coordinates quickly after an app stops refreshing its pin. */
 export const sweepStaleDispatchPins = onSchedule(
-  { region: REGION, schedule: 'every 1 minutes', memory: '256MiB' },
+  { region: REGION, schedule: 'every 1 minutes', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 },
   async () => {
     const now = Date.now();
     const root = await rtdb().ref('dispatchGrid').once('value');
@@ -104,7 +115,7 @@ export const sweepStaleDispatchPins = onSchedule(
 
 /** Expire unanswered offers and hand each booking to the next eligible driver. */
 export const sweepExpiredDriverOffers = onSchedule(
-  { region: REGION, schedule: 'every 1 minutes', memory: '256MiB' },
+  { region: REGION, schedule: 'every 1 minutes', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 },
   async () => {
     const now = Date.now();
     const expired = await db()
@@ -166,5 +177,42 @@ export const remindDriverBeforePickup = onSchedule(
         bookingId: row.id,
       });
     }
+  },
+);
+
+/** Combine yesterday's trip commissions and approved safety penalties once per IST day. */
+export const finalizeDriverDailySettlements = onSchedule(
+  { region: REGION, schedule: '5 0 * * *', timeZone: 'Asia/Kolkata', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 },
+  async () => {
+    const settlementDay = previousIndiaSettlementDay();
+    const driverDays = new Map<string, Set<string>>();
+    let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+    for (;;) {
+      let query = db().collectionGroup(SUBCOLLECTIONS.driverDues)
+        .where('status', '==', 'unpaid')
+        .orderBy('__name__')
+        .limit(500);
+      if (cursor) query = query.startAfter(cursor);
+      const page = await query.get();
+      for (const row of page.docs) {
+        const day = typeof row.get('settlementDay') === 'string' ? String(row.get('settlementDay')) : null;
+        if (!day || day > settlementDay) continue;
+        const kind = String(row.get('kind') ?? '');
+        if (kind !== 'commission' && kind !== 'speed_penalty') continue;
+        const driverUid = row.ref.parent.parent?.id;
+        if (driverUid) {
+          const days = driverDays.get(driverUid) ?? new Set<string>();
+          days.add(day);
+          driverDays.set(driverUid, days);
+        }
+      }
+      if (page.size < 500) break;
+      cursor = page.docs.at(-1);
+    }
+    const tasks = [...driverDays].flatMap(([driverUid, days]) => [...days].map((day) => ({ driverUid, day })));
+    for (let index = 0; index < tasks.length; index += 10) {
+      await Promise.all(tasks.slice(index, index + 10).map(({ driverUid, day }) => createDailySettlement(driverUid, day)));
+    }
+    console.log(JSON.stringify({ level: 'info', fn: 'finalizeDriverDailySettlements', settlementDay, settlements: tasks.length }));
   },
 );

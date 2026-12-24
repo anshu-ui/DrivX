@@ -306,7 +306,7 @@ export async function respondTripChangeForCaller(caller: Caller, raw: unknown) {
 }
 
 export const scheduledTripChangeDispatchRetry = onSchedule(
-  { region: REGION, schedule: 'every 5 minutes', memory: '256MiB' }, async () => {
+  { region: REGION, schedule: 'every 5 minutes', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 }, async () => {
     const expired = await db().collection('bookings').where('pendingTripChange.expiresAtMs', '<=', Date.now()).limit(100).get();
     for (const row of expired.docs) {
       await db().runTransaction(async (tx) => {

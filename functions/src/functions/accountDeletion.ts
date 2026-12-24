@@ -251,11 +251,13 @@ async function removeBookingLinkedData(
         db().recursiveDelete(booking.ref.collection('assignments')),
         db().doc(`otpCodes/${booking.id}_trip_start`).delete(),
         db().doc(`otpCodes/${booking.id}_trip_end`).delete(),
+        deleteQuery(db().collection('driverSpeedIncidents').where('bookingId', '==', booking.id)),
         deleteQuery(db().collection('tripTrackingShares').where('bookingId', '==', booking.id)),
         deleteQuery(db().collection('emailDeliveryEvents').where('bookingId', '==', booking.id)),
         deleteQuery(db().collection('whatsappBookingDeliveryEvents').where('bookingId', '==', booking.id)),
         deleteQuery(db().collection('whatsappTripUpdateEvents').where('bookingId', '==', booking.id)),
         deleteQuery(db().collection('whatsappTripInvoiceDeliveryEvents').where('bookingId', '==', booking.id)),
+        rtdb().ref(`activeBookings/${booking.id}/speedSafety`).remove(),
       ]);
     }
 
@@ -409,6 +411,7 @@ async function purgeAccount(uid: string, job: FirebaseFirestore.DocumentData): P
     deleteQuery(db().collection('whatsappTripInvoiceDeliveryEvents').where('recipientUid', '==', uid)),
     deleteQuery(db().collection('tripTrackingShares').where('createdByUid', '==', uid)),
     deleteQuery(db().collection('notificationPushOutbox').where('uid', '==', uid)),
+    deleteQuery(db().collection('pushDeviceOwners').where('uid', '==', uid)),
     deleteQuery(db().collection('emailDeliveryEvents').where('recipientUid', '==', uid)),
     deleteQuery(db().collection('supportEmailEvents').where('recipientUid', '==', uid)),
     ...(phone ? [

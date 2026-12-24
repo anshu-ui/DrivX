@@ -43,6 +43,7 @@ import { requireAuth, requireCustomer, requireCustomerCaller, type Caller } from
 import { asRule, loadPricingContext, loadRoundTripOffer, offeredTiers, priceTrip, publishedTerms, type PricingContext } from '../lib/pricing';
 import { measureRoute, routingIsConfigured } from '../lib/routes';
 import { assertPickupServiceable } from '../lib/service-area';
+import { pushDeviceId, pushTokenHash, readPushOwner } from '../lib/pushOwnership';
 
 /**
  * The customer's booking surface: what can be bought, what it costs, and the
@@ -70,13 +71,22 @@ export async function registerDeviceTokenForCaller(caller: Caller, rawInput: unk
   if (input.surface === 'customer' && !holdsRole(caller.claims, 'customer')) throw permissionDenied('Customer role required for this notification surface.');
   if (input.surface === 'driver' && !holdsRole(caller.claims, 'driver')) throw permissionDenied('Driver role required for this notification surface.');
   if (input.surface === 'admin' && !caller.claims.admin && !caller.claims.ops) throw permissionDenied('Staff role required for this notification surface.');
-  const tokenId = createHash('sha256').update(`${input.surface}:${input.token}`).digest('hex');
-  await db().collection('users').doc(caller.uid).collection('deviceTokens').doc(tokenId).set({
-    token: input.token,
-    platform: input.platform,
-    surface: input.surface,
-    updatedAtMs: serverTimestamp(),
-  }, { merge: true });
+  const tokenId = pushDeviceId(input.surface, input.token);
+  const ownerRef = db().collection('pushDeviceOwners').doc(pushTokenHash(input.token));
+  const deviceRef = db().collection('users').doc(caller.uid).collection('deviceTokens').doc(tokenId);
+  await db().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ownerRef);
+    const previous = readPushOwner(snapshot.data());
+    if (previous && (previous.uid !== caller.uid || previous.deviceId !== tokenId)) {
+      transaction.delete(db().collection('users').doc(previous.uid).collection('deviceTokens').doc(previous.deviceId));
+    }
+    transaction.set(deviceRef, {
+      token: input.token, platform: input.platform, surface: input.surface, updatedAtMs: serverTimestamp(),
+    }, { merge: true });
+    transaction.set(ownerRef, {
+      uid: caller.uid, surface: input.surface, deviceId: tokenId, active: true, updatedAtMs: serverTimestamp(),
+    });
+  });
   return { registered: true };
 }
 
@@ -91,8 +101,21 @@ export async function unregisterDeviceTokenForCaller(caller: Caller, rawInput: u
   if (parsed.data.surface === 'customer' && !holdsRole(caller.claims, 'customer')) throw permissionDenied('Customer role required for this notification surface.');
   if (parsed.data.surface === 'driver' && !holdsRole(caller.claims, 'driver')) throw permissionDenied('Driver role required for this notification surface.');
   if (parsed.data.surface === 'admin' && !caller.claims.admin && !caller.claims.ops) throw permissionDenied('Staff role required for this notification surface.');
-  const tokenId = createHash('sha256').update(`${parsed.data.surface}:${parsed.data.token}`).digest('hex');
-  await db().collection('users').doc(caller.uid).collection('deviceTokens').doc(tokenId).delete();
+  const tokenId = pushDeviceId(parsed.data.surface, parsed.data.token);
+  const ownerRef = db().collection('pushDeviceOwners').doc(pushTokenHash(parsed.data.token));
+  const deviceRef = db().collection('users').doc(caller.uid).collection('deviceTokens').doc(tokenId);
+  await db().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ownerRef);
+    const owner = readPushOwner(snapshot.data());
+    transaction.delete(deviceRef);
+    if (!snapshot.exists || (owner?.uid === caller.uid && owner.deviceId === tokenId)) {
+      // Keep a tombstone so an older account's legacy registration cannot
+      // receive notifications after this device signs out.
+      transaction.set(ownerRef, {
+        uid: caller.uid, surface: parsed.data.surface, deviceId: tokenId, active: false, updatedAtMs: serverTimestamp(),
+      });
+    }
+  });
   return { unregistered: true };
 }
 
@@ -181,7 +204,7 @@ async function countOnlineDrivers(zoneId: string, serviceTypeId: ServiceTypeId):
  * vanishing. A customer comparing this app to a cab aggregator asks where the
  * cabs are; the honest answer is in the service document's own description.
  */
-export const bookingOptions = onCall(CALLABLE_OPTIONS, async (request) => {
+export const bookingOptions = onCall({ ...CALLABLE_OPTIONS, maxInstances: 3 }, async (request) => {
   requireCustomer(request);
 
   const all = await db().collection('serviceTypes').orderBy('sortOrder').limit(25).get();
@@ -256,7 +279,7 @@ export const bookingOptions = onCall(CALLABLE_OPTIONS, async (request) => {
  * than guessed from an average speed, because an invented duration becomes an
  * invented line on the customer's receipt.
  */
-export const quoteFare = onCall(CALLABLE_OPTIONS, async (request) => {
+export const quoteFare = onCall({ ...CALLABLE_OPTIONS, maxInstances: 3 }, async (request) => {
   requireCustomer(request);
   // The same schema the client validates with, re-run here: sharing it is what
   // stops the two sides disagreeing about what a valid request is.
@@ -424,7 +447,7 @@ async function deduplicatedResult(
  * customer can sit on a quote until it lapses, and honouring an old price would
  * be a pricing decision made by the device's clock.
  */
-export const createBooking = onCall(CALLABLE_OPTIONS, async (request) => {
+export const createBooking = onCall({ ...CALLABLE_OPTIONS, maxInstances: 3 }, async (request) => {
   const caller = requireCustomer(request);
   const input = parseInput(createBookingInputSchema, request.data);
   const userAccountRef = db().doc(`${COLLECTIONS.users}/${caller.uid}`);
@@ -767,7 +790,7 @@ export const dispatchNewBooking = onDocumentCreated(
     region: CALLABLE_OPTIONS.region,
     document: 'bookings/{bookingId}',
     cpu: 'gcf_gen1',
-    maxInstances: 1,
+    maxInstances: 3,
   },
   async (event) => {
     const bookingId = event.params.bookingId;

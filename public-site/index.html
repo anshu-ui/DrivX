@@ -4,11 +4,79 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#2563eb">
-  <meta name="description" content="Book a verified driver with DrivX for local, round-trip and outstation journeys.">
-  <meta property="og:title" content="DrivX — Your journey, in trusted hands">
-  <meta property="og:description" content="Reliable drivers for the journeys that matter.">
+  <title>Book a Driver for Your Car in Delhi NCR | DrivX</title>
+  <meta name="description" content="Book a verified driver for your own car with DrivX in Delhi NCR. Explore local one-way, hourly, round-trip and outstation driver bookings.">
+  <meta name="keywords" content="DrivX, book a driver, driver for own car, driver on rent Delhi, driver booking Delhi NCR, personal driver Gurgaon, chauffeur booking Noida, hourly driver, outstation driver, round trip driver">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://drivx.in/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_IN">
+  <meta property="og:title" content="Book a Driver for Your Car in Delhi NCR | DrivX">
+  <meta property="og:description" content="Book a verified driver for your own car for local, hourly, round-trip and outstation journeys in Delhi NCR.">
   <meta property="og:url" content="https://drivx.in/">
-  <title>DrivX — Your journey, in trusted hands</title>
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://drivx.in/#organization",
+      "name": "DrivX",
+      "legalName": "DRIVX MOBILITY AND TECHNOLOGY INDIA PRIVATE LIMITED",
+      "url": "https://drivx.in/",
+      "email": "customersupport@drivx.in",
+      "logo": "https://drivx.in/assets/drivx-horizontal-lockup.png"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://drivx.in/#website",
+      "url": "https://drivx.in/",
+      "name": "DrivX",
+      "publisher": {
+        "@id": "https://drivx.in/#organization"
+      },
+      "inLanguage": "en-IN"
+    },
+    {
+      "@type": "Service",
+      "@id": "https://drivx.in/#driver-service",
+      "name": "DrivX driver booking",
+      "serviceType": "Driver for your own car",
+      "url": "https://drivx.in/",
+      "provider": {
+        "@id": "https://drivx.in/#organization"
+      },
+      "areaServed": [
+        {
+          "@type": "City",
+          "name": "Delhi"
+        },
+        {
+          "@type": "City",
+          "name": "Gurugram"
+        },
+        {
+          "@type": "City",
+          "name": "Noida"
+        },
+        {
+          "@type": "City",
+          "name": "Greater Noida"
+        },
+        {
+          "@type": "City",
+          "name": "Ghaziabad"
+        },
+        {
+          "@type": "City",
+          "name": "Faridabad"
+        }
+      ]
+    }
+  ]
+}
+  </script>
   <script src="/analytics-config.js"></script>
   <script defer src="/analytics.js"></script>
   <style>
@@ -89,7 +157,7 @@
         const id=target.getAttribute("data-testid")||"";
         if(id==="app-store-button"||id==="play-store-button"){
           event.preventDefault();event.stopImmediatePropagation();
-          go(id==="app-store-button"?"https://apps.apple.com/in/app/drivx-book-a-driver/id6837783176":"/app-coming-soon.html?store=google-play");return;
+          go(id==="app-store-button"?"https://apps.apple.com/in/app/drivx-book-a-driver/id6837783176":"/download-apps.html?store=google-play#android-apps");return;
         }
         if(id==="driver-app-button"){
           event.preventDefault();event.stopImmediatePropagation();go("/driver/sign-in");return;
@@ -106,11 +174,6 @@
         if(!root)return;
         const storeButtons=root.querySelector(".store-buttons");
         if(storeButtons){
-          const section=storeButtons.closest("section");
-          const eyebrow=section&&section.querySelector(".eyebrow");
-          const copy=section&&section.querySelector("p");
-          if(eyebrow&&eyebrow.textContent.trim()==="COMING SOON")eyebrow.textContent="AVAILABLE NOW";
-          if(copy&&copy.textContent.includes("Get the DrivX app when we launch in your city."))copy.textContent="Download DrivX for iPhone, or choose the Customer or Driver app for Android.";
           const appButton=storeButtons.querySelector('[data-testid="app-store-button"]');
           const customerButton=storeButtons.querySelector('[data-testid="play-store-button"]');
           if(appButton)appButton.setAttribute("aria-label","Download DrivX from the App Store");
@@ -133,7 +196,7 @@
           const appBar=document.createElement("aside");
           appBar.className="drivx-app-topbar";
           appBar.setAttribute("aria-label","DrivX app availability");
-          appBar.innerHTML='<div class="drivx-app-topbar-inner"><div class="drivx-app-topbar-brand"><span class="drivx-app-topbar-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 18.2h4"/></svg></span><span class="drivx-app-topbar-copy"><small>DrivX mobile</small><strong>Premium rides, one tap away</strong></span></div><nav class="drivx-app-topbar-links" aria-label="Download DrivX apps"><a href="https://apps.apple.com/in/app/drivx-book-a-driver/id6837783176" aria-label="Download DrivX Customer for iPhone"><span class="drivx-store-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="apple-mark" d="M18.71 19.5c-.83 1.24-1.71 2.48-3.05 2.5-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.54-1.7-2.46-3-6.98-1.25-10.03.87-1.52 2.43-2.48 4.12-2.51 1.3-.02 2.53.87 3.29.87.75 0 2.24-1.07 3.78-.92.64.28 2.43.78 3.58 2.94-.09.06-2.13 1.24-2.11 3.7.03 2.95 2.59 3.93 2.62 3.94-.02.07-.41 1.41-1.28 2.82m-5.05-14.42c.68-.82 1.14-1.96 1.02-3.08-1 .04-2.22.67-2.94 1.49-.65.74-1.22 1.9-1.07 3.01 1.12.09 2.3-.57 2.99-1.42"/></svg></span><span class="drivx-store-copy"><small>Customer</small><strong>App Store</strong></span></a><a href="/app-coming-soon.html?store=google-play" aria-label="Choose DrivX Customer or Driver for Android"><span class="drivx-store-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.2 2.1c-.1.2-.2.5-.2.9v18c0 .4.1.7.2.9L13.7 12z" fill="#32c5f4"/><path d="M3.2 2.1 14.5 12l4.1-4.2L5.3 1.4c-.8-.4-1.6-.1-2.1.7z" fill="#34a853"/><path d="m14.5 12 4.1-4.2 3.2 1.8c.9.5.9 1.8 0 2.3l-3.2 1.8z" fill="#fbbc04"/><path d="m3.2 21.9 11.3-9.9 4.1 4.2-13.3 7.6c-.8.4-1.6.1-2.1-.7z" fill="#ea4335"/></svg></span><span class="drivx-store-copy"><small>Customer / Driver</small><strong>Google Play</strong></span></a></nav></div>';
+          appBar.innerHTML='<div class="drivx-app-topbar-inner"><div class="drivx-app-topbar-brand"><span class="drivx-app-topbar-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 18.2h4"/></svg></span><span class="drivx-app-topbar-copy"><small>DrivX mobile</small><strong>Premium rides, one tap away</strong></span></div><nav class="drivx-app-topbar-links" aria-label="Download DrivX apps"><a href="https://apps.apple.com/in/app/drivx-book-a-driver/id6837783176" aria-label="Download DrivX Customer for iPhone"><span class="drivx-store-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="apple-mark" d="M18.71 19.5c-.83 1.24-1.71 2.48-3.05 2.5-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.54-1.7-2.46-3-6.98-1.25-10.03.87-1.52 2.43-2.48 4.12-2.51 1.3-.02 2.53.87 3.29.87.75 0 2.24-1.07 3.78-.92.64.28 2.43.78 3.58 2.94-.09.06-2.13 1.24-2.11 3.7.03 2.95 2.59 3.93 2.62 3.94-.02.07-.41 1.41-1.28 2.82m-5.05-14.42c.68-.82 1.14-1.96 1.02-3.08-1 .04-2.22.67-2.94 1.49-.65.74-1.22 1.9-1.07 3.01 1.12.09 2.3-.57 2.99-1.42"/></svg></span><span class="drivx-store-copy"><small>Customer</small><strong>App Store</strong></span></a><a href="/download-apps.html?store=google-play#android-apps" aria-label="Choose DrivX Customer or Driver for Android"><span class="drivx-store-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.2 2.1c-.1.2-.2.5-.2.9v18c0 .4.1.7.2.9L13.7 12z" fill="#32c5f4"/><path d="M3.2 2.1 14.5 12l4.1-4.2L5.3 1.4c-.8-.4-1.6-.1-2.1.7z" fill="#34a853"/><path d="m14.5 12 4.1-4.2 3.2 1.8c.9.5.9 1.8 0 2.3l-3.2 1.8z" fill="#fbbc04"/><path d="m3.2 21.9 11.3-9.9 4.1 4.2-13.3 7.6c-.8.4-1.6.1-2.1-.7z" fill="#ea4335"/></svg></span><span class="drivx-store-copy"><small>Customer / Driver</small><strong>Google Play</strong></span></a></nav></div>';
           header.before(appBar);
         }
         for(const section of root.querySelectorAll("section")){
@@ -152,7 +215,7 @@
             list.innerHTML='<span>Delhi <b>LIVE</b></span><span>Gurugram <b>LIVE</b></span><span>Noida <b>LIVE</b></span><span>Greater Noida <b>LIVE</b></span><span>Ghaziabad <b>LIVE</b></span><span>Faridabad <b>LIVE</b></span>';
             const note=document.createElement("p");
             note.className="drivx-live-note";
-            note.textContent="Book a trusted driver across Delhi, Gurugram, Noida and nearby NCR cities. More cities are coming soon.";
+            note.textContent="Book a trusted driver across Delhi, Gurugram, Noida and nearby NCR cities.";
             list.after(note);
           }
         }
@@ -187,13 +250,34 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=20261215b">
   <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=20261215b">
   <link rel="stylesheet" href="/assets/responsive.css?v=20261218">
+  <style>
+    .drivx-guide-links{padding:18px clamp(18px,5vw,64px);border-top:1px solid #e5e7eb;background:#fff;color:#17191d;font:14px/1.6 system-ui,sans-serif}
+    .drivx-guide-links strong{display:block;margin-bottom:4px}
+    .drivx-guide-links a{display:inline-block;margin:4px 14px 4px 0;color:#1d4ed8;text-underline-offset:3px}
+  </style>
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root">
+    <main style="max-width:64rem;margin:0 auto;padding:clamp(24px,6vw,80px);font-family:system-ui,sans-serif;color:#17191d">
+      <h1>Book a driver for your own car in Delhi NCR</h1>
+      <p>DrivX connects you with verified drivers for local one-way, hourly, round-trip and outstation journeys. Book for an office commute, airport drop or everyday travel.</p>
+      <p>Serving Delhi, Gurugram, Noida, Greater Noida, Ghaziabad and Faridabad.</p>
+      <nav aria-label="DrivX links">
+        <a href="/customer/sign-in">Book a driver</a> · <a href="/download-apps.html">Download DrivX apps</a>
+      </nav>
+    </main>
+  </div>
+  <nav class="drivx-guide-links" aria-label="DrivX service guides">
+    <strong>Explore driver booking services</strong>
+    <a href="/services/driver-for-own-car.html">Local driver</a>
+    <a href="/services/hourly-driver.html">Hourly driver</a>
+    <a href="/services/daily-driver.html">Daily driver</a>
+    <a href="/services/outstation-driver.html">Outstation driver</a>
+  </nav>
   <footer id="drivx-company-identity" aria-label="DrivX legal company details">
     <p><strong>DRIVX MOBILITY AND TECHNOLOGY INDIA PRIVATE LIMITED</strong></p>
     <p>GSTIN: 06AANCD3283E1ZN</p>
   </footer>
-  <script defer src="/assets/drivx-emergent.js"></script>
+  <script defer src="/assets/drivx-emergent.js?v=20261222"></script>
 </body>
 </html>

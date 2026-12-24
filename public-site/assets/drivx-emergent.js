@@ -4576,7 +4576,7 @@ function HomePage() {
               "x-component": "span",
               "x-id": "App_69_915",
               "x-dynamic": "false",
-              children: "COMING SOON"
+              children: "DRIVX MOBILE"
             }, void 0, false, {
               fileName: _jsxFileName,
               lineNumber: 69,
@@ -4623,7 +4623,7 @@ function HomePage() {
               "x-component": "p",
               "x-id": "App_69_1012",
               "x-dynamic": "false",
-              children: "Get the DrivX app when we launch in your city."
+              children: "Download DrivX for iPhone or choose the Customer or Driver app on Android."
             }, void 0, false, {
               fileName: _jsxFileName,
               lineNumber: 69,

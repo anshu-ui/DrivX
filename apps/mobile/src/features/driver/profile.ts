@@ -84,7 +84,7 @@ export type DriverDueRow = {
   id: string;
   title: string;
   /** One-time fee, trip remittance, or an Admin-configured late-arrival penalty. */
-  kind: 'onboarding_fee' | 'commission' | 'late_arrival_penalty';
+  kind: 'onboarding_fee' | 'commission' | 'late_arrival_penalty' | 'speed_penalty' | 'daily_settlement';
   /** The trip remittance came from; null on the one-time fee. */
   bookingId: string | null;
   basePaise: number;
@@ -103,6 +103,11 @@ export type DriverDueRow = {
   status: 'unpaid' | 'paid';
   /** How the office took the money; null while it is still owed. */
   method: string | null;
+  dailySettlementDueId: string | null;
+  settlementDay: string | null;
+  commissionPaise: number;
+  speedPenaltyPaise: number;
+  childBreakdown: { bookingId: string | null; title: string; kind: string; totalPaise: number }[];
 };
 
 export type DriverDues = {
@@ -147,7 +152,9 @@ export function useDriverDues(): DriverDues {
             return {
               id: row.id,
               title: String(data.title ?? 'Amount due'),
-              kind: data.kind === 'commission' || data.kind === 'late_arrival_penalty' ? data.kind : ('onboarding_fee' as const),
+              kind: data.kind === 'commission' || data.kind === 'late_arrival_penalty' || data.kind === 'speed_penalty' || data.kind === 'daily_settlement'
+                ? data.kind
+                : ('onboarding_fee' as const),
               bookingId: typeof data.bookingId === 'string' ? data.bookingId : null,
               basePaise: Number(data.basePaise ?? 0),
               gstPaise: Number(data.gstPaise ?? 0),
@@ -162,6 +169,19 @@ export function useDriverDues(): DriverDues {
               totalPaise: Number(data.totalPaise ?? 0),
               status: data.status === 'paid' ? ('paid' as const) : ('unpaid' as const),
               method: typeof data.method === 'string' ? data.method : null,
+              dailySettlementDueId: typeof data.dailySettlementDueId === 'string' ? data.dailySettlementDueId : null,
+              settlementDay: typeof data.settlementDay === 'string' ? data.settlementDay : null,
+              commissionPaise: Number(data.commissionPaise ?? 0),
+              speedPenaltyPaise: Number(data.speedPenaltyPaise ?? 0),
+              childBreakdown: Array.isArray(data.childBreakdown) ? data.childBreakdown.map((item) => {
+                const part = item && typeof item === 'object' ? item as Record<string, unknown> : {};
+                return {
+                  bookingId: typeof part.bookingId === 'string' ? part.bookingId : null,
+                  title: typeof part.title === 'string' ? part.title : 'Trip charge',
+                  kind: typeof part.kind === 'string' ? part.kind : 'commission',
+                  totalPaise: Number(part.totalPaise ?? 0),
+                };
+              }) : [],
             };
           }),
         }),
@@ -177,22 +197,35 @@ export function useDriverDues(): DriverDues {
     loading: false,
     unreadable: false,
     rows,
-    outstandingPaise: rows.reduce((sum, row) => (row.status === 'unpaid' ? sum + row.totalPaise : sum), 0),
+    outstandingPaise: rows.reduce((sum, row) => (isDueCollectible(row) ? sum + row.totalPaise : sum), 0),
   };
+}
+
+function todayIndia(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+/** Today’s trip items accrue until the single daily checkout is created. */
+export function isDueCollectible(row: DriverDueRow): boolean {
+  if (row.status !== 'unpaid' || row.dailySettlementDueId) return false;
+  if ((row.kind === 'commission' || row.kind === 'speed_penalty') && row.settlementDay === todayIndia()) return false;
+  return true;
 }
 
 /** The sentences a driver reads about their own bill, in their numbers. */
 export function describeOutstandingFee(dues: DriverDues): string {
   if (dues.unreadable) return 'Your dues could not be read just now. Pull to try again.';
   if (dues.outstandingPaise === 0) return 'Nothing is owed on your account.';
-  const unpaid = dues.rows.filter((row) => row.status === 'unpaid');
+  const unpaid = dues.rows.filter(isDueCollectible);
+  const dailySettlements = unpaid.filter((row) => row.kind === 'daily_settlement').length;
   const commissions = unpaid.filter((row) => row.kind === 'commission').length;
-  const penalties = unpaid.filter((row) => row.kind === 'late_arrival_penalty').length;
+  const penalties = unpaid.filter((row) => row.kind === 'late_arrival_penalty' || row.kind === 'speed_penalty').length;
   const onboardingFees = unpaid.filter((row) => row.kind === 'onboarding_fee').length;
   const parts = [
     onboardingFees > 0 ? 'the one-time onboarding fee' : null,
+    dailySettlements > 0 ? `${dailySettlements} end-of-day settlement${dailySettlements === 1 ? '' : 's'}` : null,
     commissions > 0 ? `commission on ${commissions} trip${commissions === 1 ? '' : 's'}` : null,
-    penalties > 0 ? `${penalties} late-arrival ${penalties === 1 ? 'penalty' : 'penalties'}` : null,
+    penalties > 0 ? `${penalties} safety ${penalties === 1 ? 'penalty' : 'penalties'}` : null,
   ].filter(Boolean);
   return `${formatINR(dues.outstandingPaise)} is still outstanding — ${parts.join(' and ')}. The office records what you hand over, and new bookings resume the moment nothing is owed.`;
 }

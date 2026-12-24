@@ -46,7 +46,8 @@ export async function prepareOnboardingFeeForReset(uid: string) {
   const due = await dueRef.get();
   const row = due.data() ?? {};
   const orderId = typeof row.providerOrderId === 'string' ? row.providerOrderId : '';
-  if (!due.exists || row.status !== 'unpaid' || !orderId) {
+  if (!due.exists) return;
+  if (row.status !== 'unpaid' || !orderId) {
     await ensureOnboardingDue(uid);
     return;
   }
@@ -81,4 +82,26 @@ export async function prepareOnboardingFeeForReset(uid: string) {
     return;
   }
   await releaseOnboardingOrder(uid, orderId, order.orderStatus);
+}
+
+/** Remove an unpaid onboarding charge after closing any checkout. Paid receipts stay intact. */
+export async function clearUnpaidOnboardingFeeForReset(uid: string, actorUid: string, reason: string) {
+  await prepareOnboardingFeeForReset(uid);
+  const ref = db().doc(driverDuePath(uid, ONBOARDING_FEE.dueId));
+  return db().runTransaction(async (tx) => {
+    const due = await tx.get(ref);
+    if (!due.exists) return 'no_fee' as const;
+    if (due.get('status') === 'paid') return 'paid_preserved' as const;
+    if (due.get('status') !== 'unpaid' || due.get('providerOrderId') || due.get('providerPaymentId') ||
+        due.get('recordedAtMs') || due.get('reference') || due.get('method')) {
+      throw failedPrecondition('The onboarding payment changed or is still pending. Refresh and try again.');
+    }
+    tx.create(db().collection('adminAuditLogs').doc(), {
+      actorUid, actorRole: 'admin', action: 'driver_onboarding_unpaid_fee_reset', targetType: 'driver', targetId: uid,
+      before: { status: 'unpaid', totalPaise: due.get('totalPaise') ?? null }, after: { status: 'removed' },
+      reason, at: serverTimestamp(),
+    });
+    tx.delete(ref);
+    return 'unpaid_cleared' as const;
+  });
 }

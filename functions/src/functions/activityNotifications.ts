@@ -243,15 +243,25 @@ export const notifyDriverDueCreated = onDocumentCreated(
   async (event) => {
     const due = event.data?.data();
     if (!due || due.status !== 'unpaid') return;
+    // Per-trip rows are private accrual ledger entries. Drivers receive one
+    // notice when the combined daily settlement is actually ready.
+    if (due.kind === 'commission' || due.kind === 'speed_penalty') return;
     const onboarding = due.kind === 'onboarding_fee';
+    const daily = due.kind === 'daily_settlement';
     const amount = (Number(due.totalPaise ?? 0) / 100).toFixed(2);
     await deliverInbox({
       uid: event.params.driverUid,
       surface: 'driver',
       id: `due_created_${event.params.dueId}`,
       type: 'payment_update',
-      title: onboarding ? 'Onboarding fee ready' : due.kind === 'late_arrival_penalty' ? 'Late start penalty added' : 'Trip remittance added',
-      body: onboarding ? `Your one-time onboarding fee of ₹${amount} is ready.` : due.kind === 'late_arrival_penalty' ? `A late-start penalty of ₹${amount} was added after trip completion.` : `${String(due.title ?? 'DrivX charge')}: ₹${amount} is now due.`,
+      title: onboarding ? 'Onboarding fee ready' : daily ? 'End-of-day settlement ready' : due.kind === 'late_arrival_penalty' ? 'Late start penalty added' : 'DrivX charge added',
+      body: onboarding
+        ? `Your one-time onboarding fee of ₹${amount} is ready.`
+        : daily
+          ? `Your combined commission and approved safety charges for ${String(due.settlementDay ?? 'the last service day')} total ₹${amount}. Pay it before taking new bookings today.`
+          : due.kind === 'late_arrival_penalty'
+            ? `A late-start penalty of ₹${amount} was added after trip completion.`
+            : `${String(due.title ?? 'DrivX charge')}: ₹${amount} is now due.`,
       route: '/dues',
       bookingId: text(due.bookingId),
     });
@@ -270,6 +280,7 @@ export const notifyDriverDueSettled = onDocumentUpdated(
     const before = event.data?.before.data();
     const after = event.data?.after.data();
     if (!before || !after || before.status === 'paid' || after.status !== 'paid') return;
+    if (after.dailySettlementDueId) return;
     await deliverInbox({
       uid: event.params.driverUid,
       surface: 'driver',

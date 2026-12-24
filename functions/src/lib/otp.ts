@@ -1,4 +1,5 @@
 import { createHash, randomInt } from 'node:crypto';
+import type { Transaction } from 'firebase-admin/firestore';
 import { db, increment } from './admin';
 import { OTP_CONFIG } from './config';
 import { permissionDenied, resourceExhausted } from './errors';
@@ -155,4 +156,36 @@ export async function consumeTripOtp(input: {
       outcome.triesLeft === 1 ? 'try' : 'tries'
     } left before it locks.`,
   );
+}
+
+/** Check and consume a code as part of the transaction changing the trip. */
+export async function checkTripOtpInTransaction(
+  tx: Transaction,
+  input: { bookingId: string; purpose: TripOtpPurpose; code: string; actorUid: string },
+  replayOnly = false,
+): Promise<{ result: 'verified' | 'replayed' } | { result: 'wrong'; triesLeft: number }> {
+  const ref = db().doc(tripOtpPath(input.bookingId, input.purpose));
+  const snap = await tx.get(ref);
+  if (!snap.exists) throw permissionDenied('No code has been issued for this trip. Ask the customer to open their trip.');
+  const record = snap.data() as Record<string, unknown>;
+  const matches = String(record.codeHash) === hashCode(input.bookingId, input.purpose, input.code);
+  if (record.consumedAtMs) {
+    if (replayOnly && matches && record.verifiedByUid === input.actorUid) return { result: 'replayed' };
+    throw permissionDenied('That code has already been used on this trip.');
+  }
+  if (replayOnly) throw permissionDenied('The start code was not verified for this trip.');
+  const attempts = Number(record.attempts ?? 0);
+  const maxAttempts = Number(record.maxAttempts ?? OTP_CONFIG.maxAttempts);
+  if (attempts >= maxAttempts) throw resourceExhausted('Too many wrong tries on this code. Contact DrivX support.');
+  const now = Date.now();
+  if (!matches) {
+    tx.update(ref, { attempts: attempts + 1, lastAttemptAtMs: now });
+    return { result: 'wrong', triesLeft: maxAttempts - attempts - 1 };
+  }
+  tx.update(ref, { consumedAtMs: now, verifiedByUid: input.actorUid });
+  return { result: 'verified' };
+}
+
+export function wrongTripOtp(triesLeft: number): never {
+  throw permissionDenied(`That is not the code for this trip. ${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left before it locks.`);
 }

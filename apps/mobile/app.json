@@ -20,7 +20,7 @@
       "userInterfaceStyle": "light",
       "bundleIdentifier": "in.drivx.app",
       "version": "1.0",
-      "buildNumber": "8",
+      "buildNumber": "12",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "DrivX uses your location to set a pickup point and show your route while you use the app."
       }

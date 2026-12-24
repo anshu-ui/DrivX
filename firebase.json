@@ -4,12 +4,97 @@
       "site": "drivx-116de",
       "public": ".firebase/live-site",
       "predeploy": [
+        "node scripts/build-service-pages.mjs",
+        "node scripts/stage-public-site.mjs",
         "node scripts/stage-firebase-web-push-config.mjs .firebase/live-site/driver .firebase/live-site/customer"
       ],
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
       "headers": [
         {
+          "source": "**",
+          "headers": [
+            { "key": "Strict-Transport-Security", "value": "max-age=31536000" },
+            { "key": "X-Content-Type-Options", "value": "nosniff" },
+            { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+            { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+            { "key": "Content-Security-Policy", "value": "base-uri 'self'; object-src 'none'; frame-ancestors 'self'" },
+            { "key": "Permissions-Policy", "value": "camera=(self), geolocation=(self), microphone=(self)" }
+          ]
+        },
+        {
+          "source": "/admin",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/admin/**",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/customer",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/customer/**",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/driver",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/driver/**",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/api",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/api/**",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/app/**",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/cashfree-review.html",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
           "source": "/app-coming-soon.html",
+          "headers": [
+            { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+          ]
+        },
+        {
+          "source": "/app-coming-soon.html",
+          "headers": [
+            { "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" }
+          ]
+        },
+        {
+          "source": "/download-apps.html",
           "headers": [
             { "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" }
           ]
@@ -23,7 +108,8 @@
         { "source": "/admin/**", "destination": "/admin/index.html" },
         { "source": "/customer", "destination": "/customer/index.html" },
         { "source": "/customer/**", "destination": "/customer/index.html" },
-        { "source": "**", "destination": "/index.html" }
+        { "source": "/app", "destination": "/index.html" },
+        { "source": "/app/**", "destination": "/index.html" }
       ]
     }
   ],

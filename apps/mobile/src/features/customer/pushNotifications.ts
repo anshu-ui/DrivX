@@ -20,13 +20,14 @@ import { callFunction } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
 import type { AppSurface } from '../../lib/appSurface';
 import { trackAppHealthEvent } from '../../lib/analytics';
-import { presentPushUnlessInboxShows } from './notificationPresentation';
+import { matchesPushRecipient, presentPushUnlessInboxShows } from './notificationPresentation';
 
 type NotificationSurface = Exclude<AppSurface, null>;
 const ANDROID_TRIP_CHANNEL_ID = 'drivx_trip_alerts';
 const preferenceKey = (uid: string, surface: NotificationSurface) => `drivx.push.enabled.${surface}.${uid}`;
 const legacyPreferenceKey = (uid: string) => `drivx.push.enabled.${uid}`;
 let lastOpenedNotificationId: string | null = null;
+const detachingPush = new Set<string>();
 
 /** Move existing opt-ins to the new per-app setting without prompting again. */
 export async function pushPreferenceEnabled(uid: string, surface: NotificationSurface): Promise<boolean> {
@@ -36,8 +37,13 @@ export async function pushPreferenceEnabled(uid: string, surface: NotificationSu
   return true;
 }
 
-function openNotificationRoute(response: NonNullable<Awaited<ReturnType<typeof getLastNotificationResponseAsync>>>) {
+function openNotificationRoute(
+  response: NonNullable<Awaited<ReturnType<typeof getLastNotificationResponseAsync>>>,
+  uid: string,
+  surface: NotificationSurface,
+) {
   const request = response.notification.request;
+  if (!matchesPushRecipient(request.content.data, uid, surface)) return;
   const requestId = request.identifier;
   if (requestId && requestId === lastOpenedNotificationId) return;
   lastOpenedNotificationId = requestId || null;
@@ -49,20 +55,52 @@ function openNotificationRoute(response: NonNullable<Awaited<ReturnType<typeof g
 }
 
 setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async (notification) => {
+    // Foreground FCM messages are presented by onMessage or the live inbox.
+    // iOS may also ask Expo to present the same remote notification.
+    const trigger = notification.request.trigger;
+    const remote = Boolean(trigger && 'type' in trigger && trigger.type === 'push');
+    return {
+      shouldShowBanner: !remote,
+      shouldShowList: !remote,
+      shouldPlaySound: !remote,
+      shouldSetBadge: !remote,
+    };
+  },
 });
 
 async function registerToken(user: User, token: string, surface: NotificationSurface) {
+  if (detachingPush.has(user.uid) || firebase().auth.currentUser?.uid !== user.uid) return;
   await callFunction(firebase(), 'registerDeviceToken', {
     token,
     platform: Platform.OS === 'web' ? 'web' : Platform.OS === 'ios' ? 'ios' : 'android',
     surface,
   });
+}
+
+/** Best effort while the old session can still authorize its token removal. */
+export async function detachPushForSignOut(user: User, surface: NotificationSurface): Promise<void> {
+  detachingPush.add(user.uid);
+  if (Platform.OS === 'web') return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const detach = async () => {
+      if (!await pushPreferenceEnabled(user.uid, surface)) return;
+      const messaging = getMessaging();
+      const token = await getToken(messaging);
+      if (firebase().auth.currentUser?.uid !== user.uid) return;
+      try {
+        await callFunction(firebase(), 'unregisterDeviceToken', { token, surface });
+      } finally {
+        if (firebase().auth.currentUser?.uid === user.uid) await deleteToken(messaging).catch(() => undefined);
+      }
+    };
+    await Promise.race([detach(), new Promise<void>((resolve) => { timer = setTimeout(resolve, 5000); })]);
+  } catch {
+    // Sign-out must still succeed if push services are unavailable.
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function webMessagingAndToken(requestPermission: boolean, appRole: NotificationSurface): Promise<{ messaging: ReturnType<typeof getWebMessaging>; token: string }> {
@@ -153,6 +191,7 @@ export async function disablePushNotifications(user: User, surface: Notification
 export function usePushRegistrationSync(user: User | null, surface: NotificationSurface) {
   useEffect(() => {
     if (!user) return undefined;
+    detachingPush.delete(user.uid);
     let active = true;
     if (Platform.OS === 'web') {
       let stopMessage: (() => void) | undefined;
@@ -166,7 +205,7 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
         await registerToken(user, token, surface);
         trackAppHealthEvent('push_registration', 'success');
         stopMessage = onWebMessage(messaging, (message) => {
-          if (!active || Notification.permission !== 'granted') return;
+          if (!active || Notification.permission !== 'granted' || !matchesPushRecipient(message.data, user.uid, surface)) return;
           presentPushUnlessInboxShows(message.data?.notificationId, () => {
             if (!active || Notification.permission !== 'granted') return;
             const title = message.notification?.title ?? 'DrivX update';
@@ -210,6 +249,7 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
     const messaging = getMessaging();
     const stopToken = onTokenRefresh(messaging, (token) => void sync(token).catch(onSyncFailure));
     const stopMessage = onMessage(messaging, (message) => {
+      if (!matchesPushRecipient(message.data, user.uid, surface)) return;
       const notificationId = message.data?.notificationId;
       presentPushUnlessInboxShows(typeof notificationId === 'string' ? notificationId : undefined, () => {
         if (!active) return;
@@ -228,9 +268,11 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
         }).catch(() => undefined);
       });
     });
-    const stopResponse = addNotificationResponseReceivedListener(openNotificationRoute);
+    const openResponse = (response: NonNullable<Awaited<ReturnType<typeof getLastNotificationResponseAsync>>>) =>
+      openNotificationRoute(response, user.uid, surface);
+    const stopResponse = addNotificationResponseReceivedListener(openResponse);
     void getLastNotificationResponseAsync().then((response) => {
-      if (response) openNotificationRoute(response);
+      if (response) openResponse(response);
     }).catch(() => undefined);
     return () => {
       active = false;

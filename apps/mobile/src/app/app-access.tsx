@@ -7,6 +7,7 @@ import { callFunction, FunctionCallError } from '@drivx/firebase-client';
 import { useSession } from '../features/auth/AuthProvider';
 import { firebase } from '../lib/firebase';
 import { appSurface } from '../lib/appSurface';
+import { AccountDeletionSection } from '../components/AccountDeletionSection';
 
 export default function AppAccess() {
   const theme = useTheme();
@@ -160,6 +161,7 @@ export default function AppAccess() {
             </>
           )}
         </Card>
+        <AccountDeletionSection />
       </View>
     </Screen>
   );

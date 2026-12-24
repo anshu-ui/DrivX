@@ -106,6 +106,23 @@ describe('driver documents', () => {
     );
   });
 
+  it('accepts supported photo formats and PDF while rejecting active image types', async () => {
+    const storage = bucket(DRIVER_ONE, 'driver');
+    for (const contentType of ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/webp', 'application/pdf']) {
+      await expectAllowed(uploadBytes(
+        storageRef(storage, `drivers/${DRIVER_ONE}/allowed-${contentType.replace('/', '-')}`),
+        PNG,
+        { contentType },
+      ));
+    }
+    await expectDenied(uploadString(
+      storageRef(storage, `drivers/${DRIVER_ONE}/vector`),
+      '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      'raw',
+      { contentType: 'image/svg+xml' },
+    ));
+  });
+
   it('shows a document only to its owner and to reviewing staff', async () => {
     const path = `drivers/${DRIVER_ONE}/driving_licence`;
     // The emulator percent-encodes the object name in the download URL.
@@ -140,6 +157,17 @@ describe('avatars', () => {
         { contentType: 'image/png' },
       ),
     );
+  });
+
+  it('only accepts photo formats for avatars', async () => {
+    const storage = bucket(DRIVER_ONE, 'driver');
+    for (const contentType of ['image/svg+xml', 'application/pdf']) {
+      await expectDenied(uploadBytes(
+        storageRef(storage, `avatars/${DRIVER_ONE}/invalid-${contentType.replace('/', '-')}`),
+        PNG,
+        { contentType },
+      ));
+    }
   });
 
   it('are readable by any signed-in user, because the counterparty must see them', async () => {

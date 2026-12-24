@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Animated, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useIsFocused } from 'expo-router';
 import { Button, Card, Screen, ScreenHeader, StateView, StatusPill, Text, useReducedMotion, useTheme } from '@drivx/ui';
-import { DUTY_TERMS, formatINR } from '@drivx/domain';
+import { DUTY_TERMS, DRIVER_SPEED_SAFETY_POLICY, formatINR } from '@drivx/domain';
 import { useSession } from '../../features/auth/AuthProvider';
 import {
   ACCESS_COPY,
   describeOutstandingFee,
+  isDueCollectible,
   useDriverAccess,
   useDriverDues,
   useDriverProfile,
@@ -26,7 +27,6 @@ import {
   driverDispatchError,
   useAcceptDutyTerms,
   useDriverOffers,
-  usePublishDriverLocation,
   useRespondToDriverOffer,
   useSetDriverAvailability,
 } from '../../features/driver/dispatch';
@@ -63,6 +63,7 @@ export default function DriverHome() {
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const [safetyAcceptedOffers, setSafetyAcceptedOffers] = useState<string[]>([]);
   useEffect(() => {
     if (reducedMotion) {
       entrance.setValue(1);
@@ -86,8 +87,7 @@ export default function DriverHome() {
     loop.start();
     return () => loop.stop();
   }, [livePulse, online, focused, reducedMotion]);
-  usePublishDriverLocation(online, trip.data?.id ?? null);
-  const oldestUnpaid = dues.rows.find((row) => row.status === 'unpaid') ?? null;
+  const oldestUnpaid = dues.rows.find(isDueCollectible) ?? null;
 
   const rows = trips.data ?? [];
   const priced = rows.filter((row) => row.split !== null);
@@ -342,13 +342,30 @@ export default function DriverHome() {
               </View>
             ) : null}
             <Text variant="caption" tone="muted">The final bill uses the odometer readings at pickup and drop-off.</Text>
+            <Card tone="inset" style={{ gap: theme.spacing.xs }}>
+              <Text variant="bodyStrong" tone="brand">DrivX road safety rule</Text>
+              <Text variant="caption" tone="muted">Follow posted road limits and stay at or below DrivX’s 100 km/h cap. Verified overspeed alerts go to you and the customer. Admin reviews the incident; any ₹100 penalty needs Admin approval and joins the end-of-day settlement.</Text>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: safetyAcceptedOffers.includes(offer.id) }}
+                accessibilityLabel="I understand the DrivX 100 kilometres per hour safety cap and end-of-day penalty review"
+                onPress={() => setSafetyAcceptedOffers((current) => current.includes(offer.id)
+                  ? current.filter((id) => id !== offer.id)
+                  : [...current, offer.id])}
+                style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}
+              >
+                <Ionicons name={safetyAcceptedOffers.includes(offer.id) ? 'checkbox' : 'square-outline'} size={22} color={theme.colors.primary} />
+                <Text variant="caption" tone="default">I understand and accept this safety rule</Text>
+              </Pressable>
+            </Card>
             <View style={{ flexDirection: 'row', gap: theme.spacing.sm, minWidth: 0 }}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Button
                   label="Accept"
+                  disabled={!safetyAcceptedOffers.includes(offer.id)}
                   onPress={() => {
                     setDispatchError(null);
-                    void respond.mutateAsync({ bookingId: offer.bookingId, decision: 'accept' }).catch((error) => setDispatchError(driverDispatchError(error)));
+                    void respond.mutateAsync({ bookingId: offer.bookingId, decision: 'accept', safetyPolicyVersion: DRIVER_SPEED_SAFETY_POLICY.version }).catch((error) => setDispatchError(driverDispatchError(error)));
                   }}
                   loading={respond.isPending}
                   fullWidth

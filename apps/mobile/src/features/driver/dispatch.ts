@@ -1,7 +1,9 @@
-import { useEffect, useMemo } from 'react';
-import { Accuracy, requestBackgroundPermissionsAsync, requestForegroundPermissionsAsync, getCurrentPositionAsync, watchPositionAsync } from 'expo-location';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Accuracy, getBackgroundPermissionsAsync, requestBackgroundPermissionsAsync, requestForegroundPermissionsAsync, getCurrentPositionAsync, watchPositionAsync } from 'expo-location';
+import * as Haptics from 'expo-haptics';
+import * as Speech from 'expo-speech';
 import { getPermissionsAsync } from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -28,6 +30,8 @@ import { firebase } from '../../lib/firebase';
 import { safeHeadingDegrees, safeSpeedMps } from '../../lib/locationTelemetry';
 import { trackAppHealthEvent } from '../../lib/analytics';
 import { syncDriverLocationTask } from './locationTask';
+
+const DRIVX_SPEED_CAP_MPS = 100 / 3.6;
 
 export type DriverOffer = {
   id: string;
@@ -229,7 +233,7 @@ export function useRespondToDriverOffer() {
   const client = useQueryClient();
   const { user } = useSession();
   return useMutation({
-    mutationFn: (input: { bookingId: string; decision: 'accept' | 'decline' }) =>
+    mutationFn: (input: { bookingId: string; decision: 'accept' | 'decline'; safetyPolicyVersion?: string }) =>
       callFunction(firebase(), 'respondToAssignment', input),
     onSuccess: async () => {
       await Promise.all([
@@ -241,87 +245,156 @@ export function useRespondToDriverOffer() {
   });
 }
 
+export type DriverLocationStatus =
+  | 'off' | 'starting' | 'sharing' | 'foreground_only' | 'permission_required' | 'weak_signal' | 'error';
+
 /** Keep the driver's fresh position in the dispatch grid or active trip stream. */
-export function usePublishDriverLocation(online: boolean, bookingId: string | null) {
+export function usePublishDriverLocation(online: boolean, bookingId: string | null, ready: boolean) {
   const { user } = useSession();
   const uid = user?.uid ?? null;
   const actualBookingId = bookingId;
   const shouldShare = Boolean(uid && (online || actualBookingId));
+  const [status, setStatus] = useState<DriverLocationStatus>('off');
+  const [attempt, setAttempt] = useState(0);
+  const overspeedActive = useRef(false);
+  useEffect(() => { overspeedActive.current = false; }, [actualBookingId]);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  const enableBackground = useCallback(async () => {
+    if (!actualBookingId || Platform.OS === 'web') return;
+    try {
+      await requestBackgroundPermissionsAsync();
+    } finally {
+      retry();
+    }
+  }, [actualBookingId, retry]);
 
   useEffect(() => {
-    if (Platform.OS === 'web') {
-      if (!shouldShare || !uid || !globalThis.navigator?.geolocation) return undefined;
-      let publishing = false;
-      const watchId = navigator.geolocation.watchPosition(
-        (position) => {
-          if (publishing) return;
-          publishing = true;
-          const { latitude, longitude, accuracy, heading, speed } = position.coords;
-          if (accuracy > 100) {
-            publishing = false;
-            return;
-          }
-          void callFunction(firebase(), 'publishDriverLocation', {
-            bookingId: actualBookingId,
-            lat: latitude,
-            lng: longitude,
-            accuracyMeters: accuracy ?? 100,
-            headingDegrees: safeHeadingDegrees(heading),
-            speedMps: safeSpeedMps(speed),
-            fixTimeMs: Math.trunc(position.timestamp),
-          }).catch(() => undefined).finally(() => { publishing = false; });
-        },
-        () => undefined,
-        { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
-      );
-      return () => navigator.geolocation.clearWatch(watchId);
-    }
+    if (Platform.OS === 'web' || (status !== 'permission_required' && status !== 'foreground_only')) return undefined;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') retry();
+    });
+    return () => subscription.remove();
+  }, [retry, status]);
+
+  // The driver navigator owns this hook for the whole session. Stop the
+  // service when that session ends, including a switch to the customer app.
+  useEffect(() => () => {
+    if (uid) void syncDriverLocationTask(null, uid).catch(() => undefined);
+  }, [uid]);
+
+  useEffect(() => {
     let active = true;
     let watcher: { remove: () => void } | null = null;
     let publishing = false;
+    let published = false;
+    let backgroundLimited = false;
+    const updateStatus = (next: DriverLocationStatus) => {
+      if (active) setStatus(next);
+    };
+    const publish = (position: {
+      latitude: number; longitude: number; accuracy: number | null;
+      heading: number | null; speed: number | null;
+    }, timestamp: number) => {
+      if (!active || !uid || publishing) return;
+      if (position.accuracy !== null && position.accuracy > 100) {
+        if (!published) updateStatus('weak_signal');
+        return;
+      }
+      const measuredSpeed = safeSpeedMps(position.speed);
+      if (actualBookingId && measuredSpeed !== null && position.accuracy !== null && position.accuracy <= 30) {
+        if (measuredSpeed > DRIVX_SPEED_CAP_MPS && !overspeedActive.current) {
+          overspeedActive.current = true;
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
+          void Speech.speak('DrivX safety alert. Speed is above one hundred kilometres per hour. Please slow down now.', {
+            language: 'en-IN', rate: 0.96, pitch: 1,
+          });
+        } else if (measuredSpeed < DRIVX_SPEED_CAP_MPS - 0.55) {
+          overspeedActive.current = false;
+        }
+      }
+      publishing = true;
+      void callFunction(firebase(), 'publishDriverLocation', {
+        bookingId: actualBookingId,
+        lat: position.latitude,
+        lng: position.longitude,
+        accuracyMeters: position.accuracy ?? 100,
+        headingDegrees: safeHeadingDegrees(position.heading),
+        speedMps: measuredSpeed,
+        fixTimeMs: Math.trunc(timestamp),
+      }).then(() => {
+        published = true;
+        updateStatus(backgroundLimited ? 'foreground_only' : 'sharing');
+      }).catch(() => updateStatus('error')).finally(() => { publishing = false; });
+    };
+
+    // Preserve an existing background service while the profile and trip
+    // are loading. A cold start must not stop an active trip's location.
+    if (!ready) {
+      updateStatus('starting');
+      return undefined;
+    }
+    if (!shouldShare || !uid) {
+      updateStatus('off');
+      if (Platform.OS !== 'web') void syncDriverLocationTask(null, uid).catch(() => undefined);
+      return undefined;
+    }
+    updateStatus('starting');
+    if (Platform.OS === 'web') {
+      if (!globalThis.navigator?.geolocation) {
+        updateStatus('error');
+        return undefined;
+      }
+      backgroundLimited = Boolean(actualBookingId);
+      const watchId = navigator.geolocation.watchPosition(
+        (position) => publish(position.coords, position.timestamp),
+        (error) => updateStatus(error.code === 1 ? 'permission_required' : 'error'),
+        { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
+      );
+      return () => { active = false; navigator.geolocation.clearWatch(watchId); };
+    }
     void (async () => {
-      if (!shouldShare || !uid) {
+      const foreground = await requestForegroundPermissionsAsync();
+      if (!active) return;
+      if (foreground.status !== 'granted') {
+        updateStatus('permission_required');
         await syncDriverLocationTask(null, uid);
         return;
       }
-
-      const foreground = await requestForegroundPermissionsAsync();
-      if (foreground.status === 'granted' && active) {
-        watcher = await watchPositionAsync({
-          accuracy: actualBookingId ? Accuracy.High : Accuracy.Balanced,
-          timeInterval: actualBookingId ? 5_000 : 15_000,
-          distanceInterval: actualBookingId ? 10 : 20,
-        }, (fix) => {
-          if (publishing || fix.coords.accuracy !== null && fix.coords.accuracy > 100) return;
-          publishing = true;
-          void callFunction(firebase(), 'publishDriverLocation', {
-            bookingId: actualBookingId,
-            lat: fix.coords.latitude,
-            lng: fix.coords.longitude,
-            accuracyMeters: fix.coords.accuracy ?? 100,
-            headingDegrees: safeHeadingDegrees(fix.coords.heading),
-            speedMps: safeSpeedMps(fix.coords.speed),
-            fixTimeMs: Math.trunc(fix.timestamp),
-          }).catch(() => undefined).finally(() => { publishing = false; });
-        });
+      const subscription = await watchPositionAsync({
+        accuracy: actualBookingId ? Accuracy.High : Accuracy.Balanced,
+        timeInterval: actualBookingId ? 5_000 : 15_000,
+        // A stationary driver still needs fresh timestamps at pickup.
+        distanceInterval: actualBookingId ? 0 : 20,
+      }, (fix) => publish(fix.coords, fix.timestamp), () => updateStatus('error'));
+      if (!active) {
+        subscription.remove();
+        return;
       }
+      watcher = subscription;
 
-      // Always/Background permission is requested only after the driver has an
-      // assigned job. Going online by itself uses foreground location only.
-      if (active && actualBookingId) {
-        const background = await requestBackgroundPermissionsAsync();
-        await syncDriverLocationTask(background.status === 'granted' && active
-          ? { uid, bookingId: actualBookingId }
-          : null);
+      // Check background permission for assigned jobs. Request it from the
+      // driver's explicit action so Android does not unexpectedly open Settings.
+      if (actualBookingId) {
+        try {
+          const background = await getBackgroundPermissionsAsync();
+          if (!active) return;
+          backgroundLimited = background.status !== 'granted';
+          await syncDriverLocationTask(backgroundLimited ? null : { uid, bookingId: actualBookingId }, uid);
+        } catch {
+          if (!active) return;
+          backgroundLimited = true;
+        }
+        if (published && backgroundLimited) updateStatus('foreground_only');
       } else {
         await syncDriverLocationTask(null, uid);
       }
-    })().catch(() => undefined);
+    })().catch(() => updateStatus('error'));
     return () => {
       active = false;
       watcher?.remove();
     };
-  }, [actualBookingId, online, shouldShare, uid]);
+  }, [actualBookingId, attempt, ready, shouldShare, uid]);
+  return { status, retry, enableBackground };
 }
 
 export function driverDispatchError(error: unknown): string {

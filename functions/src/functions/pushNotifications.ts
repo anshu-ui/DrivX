@@ -4,6 +4,7 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { notificationPath } from '@drivx/domain';
 import { db, messagingAdmin, serverTimestamp } from '../lib/admin';
 import { REGION } from '../lib/config';
+import { isPushOwnerAllowed, pushTokenHash, readPushOwner } from '../lib/pushOwnership';
 
 type PushOutbox = {
   uid?: unknown;
@@ -51,7 +52,7 @@ export const deliverNotificationPush = onDocumentCreated(
     const surface = string(value.surface);
     const title = string(value.title);
     const body = string(value.body);
-    if (!uid || !notificationId || !surface || !title || !body) {
+    if (!uid || !notificationId || !surface || !['customer', 'driver', 'admin', 'all'].includes(surface) || !title || !body) {
       await outboxRef.set({ status: 'invalid', updatedAtMs: serverTimestamp() }, { merge: true });
       console.error(JSON.stringify({ level: 'error', fn: 'deliverNotificationPush', outcome: 'invalid_outbox', outboxId: event.params.outboxId }));
       return;
@@ -81,6 +82,22 @@ export const deliverNotificationPush = onDocumentCreated(
       tokens.set(token, { receiptId: device.id, deviceId: device.id });
     }
 
+    // A device can sign into another account. Ignore stale registrations even
+    // when they predate ownership tracking or the old session never signed out.
+    const candidates = [...tokens.entries()];
+    if (candidates.length) {
+      const owners = await firestore.getAll(...candidates.map(([token]) =>
+        firestore.collection('pushDeviceOwners').doc(pushTokenHash(token)),
+      ));
+      candidates.forEach(([token, target], index) => {
+        const snapshot = owners[index]!;
+        const owner = readPushOwner(snapshot.data());
+        if ((snapshot.exists && !owner) || !isPushOwnerAllowed(owner, uid, surface, target.deviceId)) {
+          tokens.delete(token);
+        }
+      });
+    }
+
     if (!tokens.size) {
       await Promise.all([
         outboxRef.set({ status: 'no_registered_devices', updatedAtMs: serverTimestamp() }, { merge: true }),
@@ -102,17 +119,20 @@ export const deliverNotificationPush = onDocumentCreated(
     const route = string(value.route);
     const bookingId = string(value.bookingId);
     const extraData = value.data && typeof value.data === 'object' && !Array.isArray(value.data)
-      ? Object.fromEntries(Object.entries(value.data as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      ? Object.fromEntries(Object.entries(value.data as Record<string, unknown>).filter((entry): entry is [string, string] =>
+        typeof entry[1] === 'string' && !['notificationId', 'surface', 'recipientUid', 'route', 'bookingId'].includes(entry[0])))
       : {};
     const tokenList = pending.map(([token]) => token);
     const response = await messagingAdmin().sendEachForMulticast({
       tokens: tokenList,
       notification: { title, body },
       data: {
+        ...extraData,
         notificationId,
+        surface,
+        recipientUid: uid,
         ...(route ? { route } : {}),
         ...(bookingId ? { bookingId } : {}),
-        ...extraData,
       },
       android: {
         priority: 'high',
@@ -125,7 +145,7 @@ export const deliverNotificationPush = onDocumentCreated(
         },
       },
       apns: {
-        headers: { 'apns-priority': '10' },
+        headers: { 'apns-priority': '10', 'apns-collapse-id': tokenReceiptId(`${uid}:${surface}:${notificationId}`) },
         payload: { aps: { sound: 'default' } },
       },
       webpush: {

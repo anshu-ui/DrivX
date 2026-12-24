@@ -9,12 +9,14 @@ export type ScreenProps = {
   /** Removes the horizontal gutter for edge-to-edge surfaces such as maps. */
   bleed?: boolean;
   paddedBottom?: boolean;
+  /** Keep embedded native views attached while scrolling, e.g. Android maps. */
+  keepNativeViewsMounted?: boolean;
   /** Centers long-form screens on web while keeping native layouts full-width. */
   maxContentWidth?: number;
   style?: StyleProp<ViewStyle>;
 };
 
-export function Screen({ children, layout = 'scroll', bleed = false, paddedBottom = true, maxContentWidth = 920, style }: ScreenProps) {
+export function Screen({ children, layout = 'scroll', bleed = false, paddedBottom = true, keepNativeViewsMounted = false, maxContentWidth = 920, style }: ScreenProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const gutter = bleed ? 0 : theme.sizing.screenGutter;
@@ -37,6 +39,7 @@ export function Screen({ children, layout = 'scroll', bleed = false, paddedBotto
       {layout === 'scroll' ? (
         <ScrollView
           style={{ paddingHorizontal: gutter }}
+          removeClippedSubviews={keepNativeViewsMounted ? false : undefined}
           contentContainerStyle={{ paddingBottom: scrollBottomSpace }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}

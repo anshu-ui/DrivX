@@ -21,7 +21,7 @@ import {
 } from '@drivx/domain';
 import { db, epochMs, rtdb, serverTimestamp } from './admin';
 import { totalOutstandingPaise } from './dues';
-import { deliverInbox } from './notify';
+import { queueInboxInTransaction } from './notify';
 import { measureRoute } from './routes';
 
 /**
@@ -420,6 +420,41 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
           if (!expiredOffer && !wasRevokedByOtherAcceptance) return false;
           attempt = Number(existingData.attempt ?? 0) + 1;
         }
+        const estimate = booking.estimate as { totalPaise?: number } | null;
+        const pickup = (booking.pickup as { label?: string } | null)?.label ?? 'your pickup';
+        const drop = (booking.destination as { label?: string } | null)?.label ?? 'the drop';
+        const customerNotes = (booking.customerPreferences as { notes?: unknown } | null)?.notes;
+        await queueInboxInTransaction(transaction, {
+          uid: profile.uid,
+          surface: 'driver',
+          // Every dispatch attempt gets its own inbox id. A manual re-offer for
+          // this booking must not collide with an earlier driver's notification.
+          id: attempt > 1 ? `offer_${offer.assignmentId}_${attempt}` : `offer_${offer.assignmentId}`,
+          type: 'assignment_offer',
+          title: `Trip ${String(booking.reference ?? bookingId)} is yours to take`,
+          body:
+            (profile.uid === preferredUid
+              ? `A customer chose you as their preferred driver. Accept or decline within 1 minute. ${pickup} to ${drop}. The fare is priced at `
+              : `${pickup} to ${drop}. The fare is priced at `) + `${
+              typeof estimate?.totalPaise === 'number' ? formatINR(estimate.totalPaise) : 'the quoted rate'
+            } before the meter. ` +
+            (profile.uid === preferredUid
+              ? 'If you do not accept, the trip will be offered to other eligible drivers.'
+              : 'This offer stays open until a driver accepts or declines it. The first driver to accept gets the trip. declining sends it back to be offered again, it does not cancel the customer\'s trip.'),
+          route: '/',
+          bookingId,
+          data: {
+            assignmentId: offer.assignmentId,
+            bookingReference: String(booking.reference ?? bookingId),
+            pickup,
+            destination: drop,
+            farePaise: String(estimate?.totalPaise ?? ''),
+            expiresAtMs: String(offer.expiresAtMs),
+            distanceToPickupMeters: '',
+            ...(typeof customerNotes === 'string' && customerNotes.trim() ? { customerNotes: customerNotes.trim() } : {}),
+          },
+        });
+
         transaction.set(assignmentRef, {
           id: offer.assignmentId,
           bookingId,
@@ -445,11 +480,27 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
             updatedAtMs: serverTimestamp(),
           });
         }
+        const eventId = `ev-driver_offered-${profile.uid}`;
+        transaction.set(db().doc(tripEventPath(bookingId, eventId)), {
+          id: eventId, bookingId, type: 'driver_offered', atMs: serverTimestamp(),
+          actor: { uid: profile.uid, role: 'system' }, location: null, geofenceKind: null,
+          fromStatus: status, toStatus: 'searching_driver',
+          payload: {
+            assignmentId: offer.assignmentId, attempt,
+            strategy: profile.uid === preferredUid ? 'preferred_driver_first' : 'broadcast_dispatch',
+            distanceToPickupMeters: null,
+          },
+        });
         return true;
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : '';
       if (reason === 'booking_no_longer_waiting') break;
+      if (!['driver_duty_terms', 'driver_no_longer_online', 'booking_or_driver_missing'].includes(reason)) {
+        // Let the caller retry a transient database failure. An offer is only
+        // committed together with its notification, so a retry is safe.
+        throw error;
+      }
       skipped.push({ uid: profile.uid, refusal: reason === 'driver_duty_terms' ? 'duty_terms' : 'offline' });
       continue;
     }
@@ -487,55 +538,7 @@ export async function offerTrip(bookingId: string): Promise<OfferOutcome> {
     offeredAlready.add(profile.uid);
     if (bookingStatus === 'requested') bookingStatus = 'searching_driver';
 
-    await writeEvent({
-      bookingId,
-      type: 'driver_offered',
-      actorUid: profile.uid,
-      actorRole: 'system',
-      fromStatus: status,
-      toStatus: 'searching_driver',
-        payload: {
-          assignmentId: offer.assignmentId,
-          attempt: offer.attempt,
-          strategy: profile.uid === preferredUid ? 'preferred_driver_first' : 'broadcast_dispatch',
-          distanceToPickupMeters: null,
-        },
-    });
 
-    const estimate = booking.estimate as { totalPaise?: number } | null;
-    const pickup = (booking.pickup as { label?: string } | null)?.label ?? 'your pickup';
-    const drop = (booking.destination as { label?: string } | null)?.label ?? 'the drop';
-    const customerNotes = (booking.customerPreferences as { notes?: unknown } | null)?.notes;
-    await deliverInbox({
-      uid: profile.uid,
-      surface: 'driver',
-      // Every dispatch attempt gets its own inbox id. A manual re-offer for
-      // this booking must not collide with an earlier driver's notification.
-      id: `offer_${offer.assignmentId}`,
-      type: 'assignment_offer',
-      title: `Trip ${String(booking.reference ?? bookingId)} is yours to take`,
-      body:
-        (profile.uid === preferredUid
-          ? `A customer chose you as their preferred driver. Accept or decline within 1 minute. ${pickup} to ${drop}. The fare is priced at `
-          : `${pickup} to ${drop}. The fare is priced at `) + `${
-          typeof estimate?.totalPaise === 'number' ? formatINR(estimate.totalPaise) : 'the quoted rate'
-        } before the meter. ` +
-        (profile.uid === preferredUid
-          ? 'If you do not accept, the trip will be offered to other eligible drivers.'
-          : 'This offer stays open until a driver accepts or declines it. The first driver to accept gets the trip. declining sends it back to be offered again, it does not cancel the customer\'s trip.'),
-      route: '/',
-      bookingId,
-      data: {
-        assignmentId: offer.assignmentId,
-        bookingReference: String(booking.reference ?? bookingId),
-        pickup,
-        destination: drop,
-        farePaise: String(estimate?.totalPaise ?? ''),
-        expiresAtMs: String(offer.expiresAtMs),
-        distanceToPickupMeters: '',
-        ...(typeof customerNotes === 'string' && customerNotes.trim() ? { customerNotes: customerNotes.trim() } : {}),
-      },
-    });
 
     log({
       fn: 'offerTrip',

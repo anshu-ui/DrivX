@@ -7,23 +7,28 @@ import {
   type LocationObject,
 } from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { callFunction, FunctionCallError } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
 import { safeHeadingDegrees, safeSpeedMps } from '../../lib/locationTelemetry';
 
 export const DRIVER_LOCATION_TASK = 'drivx-driver-live-location';
-const LOCATION_TASK_REVISION = 2;
+const LOCATION_TASK_REVISION = 3;
 const preferenceKey = (uid: string) => `drivx.driver.location.${uid}`;
 
 type LocationState = { uid: string; bookingId: string };
+let pendingSync: Promise<void> = Promise.resolve();
 
 if (!TaskManager.isTaskDefined(DRIVER_LOCATION_TASK)) {
   TaskManager.defineTask(DRIVER_LOCATION_TASK, async ({ data, error }) => {
     if (error || !data) return;
+    // The foreground watcher already publishes while the app is active.
+    // Keep this task registered for background updates without sending twice.
+    if (AppState.currentState === 'active') return;
     const locations = (data as { locations?: LocationObject[] }).locations;
     const fix = locations?.at(-1);
     if (!fix) return;
+    if (fix.coords.accuracy !== null && fix.coords.accuracy > 100) return;
 
     try {
       const user = firebase().auth.currentUser;
@@ -40,7 +45,7 @@ if (!TaskManager.isTaskDefined(DRIVER_LOCATION_TASK)) {
         bookingId: state.bookingId,
         lat: fix.coords.latitude,
         lng: fix.coords.longitude,
-        accuracyMeters: fix.coords.accuracy ?? 5_000,
+        accuracyMeters: fix.coords.accuracy ?? 100,
         headingDegrees: safeHeadingDegrees(fix.coords.heading),
         speedMps: safeSpeedMps(fix.coords.speed),
         fixTimeMs: Math.trunc(fix.timestamp),
@@ -63,6 +68,15 @@ if (!TaskManager.isTaskDefined(DRIVER_LOCATION_TASK)) {
 /** Keep OS-level background location alive only while a booking is assigned. */
 export async function syncDriverLocationTask(state: LocationState | null, uidToClear?: string | null): Promise<void> {
   if (Platform.OS === 'web') return;
+  // Sign-out and a trip transition can both request a change while the OS is
+  // still starting its service. Apply changes in order so an older stop cannot
+  // cancel a newer start.
+  const next = pendingSync.then(() => applyDriverLocationTask(state, uidToClear));
+  pendingSync = next.catch(() => undefined);
+  return next;
+}
+
+async function applyDriverLocationTask(state: LocationState | null, uidToClear?: string | null): Promise<void> {
   const registered = await hasStartedLocationUpdatesAsync(DRIVER_LOCATION_TASK);
   if (!state?.bookingId) {
     if (registered) await stopLocationUpdatesAsync(DRIVER_LOCATION_TASK);
@@ -81,7 +95,7 @@ export async function syncDriverLocationTask(state: LocationState | null, uidToC
   await startLocationUpdatesAsync(DRIVER_LOCATION_TASK, {
     accuracy: state.bookingId ? Accuracy.High : Accuracy.Balanced,
     timeInterval: state.bookingId ? 5_000 : 15_000,
-    distanceInterval: state.bookingId ? 10 : 20,
+    distanceInterval: state.bookingId ? 0 : 20,
     pausesUpdatesAutomatically: false,
     showsBackgroundLocationIndicator: true,
     foregroundService: {

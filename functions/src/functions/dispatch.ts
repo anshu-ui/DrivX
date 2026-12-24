@@ -6,6 +6,7 @@ import {
   bookingRefPath,
   COLLECTIONS,
   DRIVER_ON_DUTY_STATUSES,
+  DRIVER_SPEED_SAFETY_POLICY,
   DUTY_TERMS,
   emailSchema,
   hasAcceptedDutyTerms,
@@ -21,7 +22,11 @@ import { db, epochMs, rtdb, serverTimestamp } from '../lib/admin';
 import { CALLABLE_OPTIONS } from '../lib/config';
 import { estimateDriverPickupMetrics, offerTrip, workFactsFor } from '../lib/dispatch';
 import { measureRoute } from '../lib/routes';
-import { deliverInbox } from '../lib/notify';
+import { driverRouteTarget } from '../lib/driverRouteTarget';
+import { queueInboxInTransaction } from '../lib/notify';
+import { refreshTripTracking } from '../lib/tripTracking';
+import { confirmArrivalForCaller } from './trip';
+import { observeDriverSpeed } from './speedSafety';
 import { failedPrecondition, notFound, parseInput, permissionDenied } from '../lib/errors';
 import {
   requireAdmin,
@@ -37,6 +42,7 @@ import {
 const respondInput = z.object({
   bookingId: z.string().min(8).max(64),
   decision: z.enum(['accept', 'decline']),
+  safetyPolicyVersion: z.string().optional(),
   reason: z.string().trim().max(200).optional(),
 });
 
@@ -181,6 +187,9 @@ export async function respondToAssignmentForCaller(caller: Caller, raw: unknown)
   const status = booking.status as BookingStatus;
   const now = Date.now();
   if (input.decision === 'accept') {
+    if (input.safetyPolicyVersion !== DRIVER_SPEED_SAFETY_POLICY.version) {
+      throw failedPrecondition('Read and accept the DrivX speed safety rule before taking this trip.');
+    }
     const work = await workFactsFor(caller.uid);
     if (work.carryingBooking) {
       throw failedPrecondition('You are already carrying a trip. Finish it before taking another.');
@@ -233,7 +242,12 @@ export async function respondToAssignmentForCaller(caller: Caller, raw: unknown)
       if (currentBooking.assignedDriverUid != null) {
         throw failedPrecondition('Another driver has already taken this trip, so it is no longer yours to accept.');
       }
-      transaction.update(assignmentRef, { status: 'accepted', respondedAtMs: now, updatedAtMs: serverTimestamp() });
+      transaction.update(assignmentRef, {
+        status: 'accepted', respondedAtMs: now,
+        safetyPolicyVersion: DRIVER_SPEED_SAFETY_POLICY.version,
+        safetyPolicyAcceptedAtMs: now,
+        updatedAtMs: serverTimestamp(),
+      });
       transaction.update(bookingRef, {
         assignedDriverUid: caller.uid,
         // Publish the customer-safe driver card atomically with assignment so
@@ -428,14 +442,10 @@ function geoPointFromPlace(value: unknown): { lat: number; lng: number } | null 
 
 /** Refresh traffic-aware ETA to pickup or drop at most every four minutes. */
 async function refreshDriverEta(booking: Record<string, unknown>, bookingId: string, origin: { lat: number; lng: number }, now: number): Promise<void> {
-  // A Daily Driver booking has several customer-chosen stops, not one drop-off
-  // destination. Keep pickup ETA while en route; do not publish a false ETA back
-  // to the stored pickup after the duty starts.
-  if (booking.serviceTypeId === 'chauffeur_daily' && ['trip_started', 'in_progress', 'destination_reached'].includes(String(booking.status))) return;
+  // Show the pickup route as soon as the booking is assigned. Daily duties have
+  // customer-chosen stops, so they have no fixed destination after starting.
   const status = String(booking.status ?? '');
-  const targetKind = status === 'driver_en_route'
-    ? 'pickup'
-    : ['trip_started', 'in_progress', 'destination_reached'].includes(status) ? 'destination' : null;
+  const targetKind = driverRouteTarget(status, booking.serviceTypeId);
   if (!targetKind) return;
   const previousValue = targetKind === 'pickup' ? booking.driverEnRouteEta : booking.driverTripEta;
   const previous = previousValue && typeof previousValue === 'object' ? previousValue as Record<string, unknown> : null;
@@ -459,6 +469,12 @@ async function refreshDriverEta(booking: Record<string, unknown>, bookingId: str
     source: route.source,
     trafficAware: route.source === 'google_routes',
   };
+  // Routing can finish after reassignment or a trip transition. Never publish
+  // an old driver's route into the current booking.
+  const current = await db().doc(bookingRefPath(bookingId)).get();
+  const currentBooking = current.data();
+  if (!currentBooking || currentBooking.assignedDriverUid !== booking.assignedDriverUid ||
+      driverRouteTarget(String(currentBooking.status ?? ''), currentBooking.serviceTypeId) !== targetKind) return;
   // Write the live stream first. If either store has a transient failure, the
   // next GPS fix can retry from the unchanged Firestore calculation timestamp.
   await rtdb().ref(RTDB_PATHS.activeBooking(bookingId)).update({
@@ -732,8 +748,38 @@ export async function publishDriverLocationForCaller(caller: Caller, raw: unknow
   await Promise.all([
     rtdb().ref(RTDB_PATHS.driverLocation(caller.uid)).set(location),
     rtdb().ref(`${activePath}/location`).set(location),
-    rtdb().ref(activePath).update({ updatedAtMs: now, status: booking.status }),
+    refreshTripTracking({
+      bookingId: input.bookingId,
+      driverUid: caller.uid,
+      customerUid: typeof booking.customerUid === 'string' ? booking.customerUid : null,
+      status: String(booking.status),
+      routeGeometryRef: typeof booking.routeGeometryRef === 'string' ? booking.routeGeometryRef : null,
+      nowMs: now,
+    }),
   ]);
+  if (['assigned', 'driver_en_route'].includes(String(booking.status))) {
+    const pickup = geoPointFromPlace(booking.pickup);
+    if (pickup && input.accuracyMeters <= 100) {
+      const radians = (degrees: number) => degrees * Math.PI / 180;
+      const latDelta = radians(input.lat - pickup.lat);
+      const lngDelta = radians(input.lng - pickup.lng);
+      const a = Math.sin(latDelta / 2) ** 2 + Math.cos(radians(pickup.lat)) * Math.cos(radians(input.lat)) * Math.sin(lngDelta / 2) ** 2;
+      const distanceMeters = 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      if (distanceMeters <= 300) {
+        // GPS and the visible “I’m here” button share one idempotent server path.
+        // A rejected geofence check simply means the driver is still approaching.
+        try { await confirmArrivalForCaller(caller, { bookingId: input.bookingId, source: 'gps' }); } catch { /* keep location sharing uninterrupted */ }
+      }
+    }
+  }
+  // The trip location response is latency-sensitive; safety writes and push
+  // delivery must never hold up the live map stream.
+  void observeDriverSpeed({
+      caller, bookingId: input.bookingId, booking,
+      speedMps: input.speedMps ?? null, accuracyMeters: input.accuracyMeters, fixTimeMs: input.fixTimeMs,
+    }).catch((error) => {
+    console.warn(JSON.stringify({ level: 'warn', fn: 'publishDriverLocation', outcome: 'speed_observation_failed', bookingId: input.bookingId, code: (error as { code?: unknown })?.code ?? 'unknown' }));
+    });
   try {
     await refreshDriverEta(booking, input.bookingId, { lat: input.lat, lng: input.lng }, now);
   } catch (error) {
@@ -850,6 +896,20 @@ export const manualAssign = onCall(CALLABLE_OPTIONS, async (request) => {
     }
     if (!liveDues.empty) throw failedPrecondition('This driver now has outstanding dues; clear them before assignment.');
     if (!liveBusyBookings.empty) throw failedPrecondition('This driver has started another trip.');
+    const pickup = (booking.pickup as { label?: string } | null)?.label ?? 'your pickup';
+    const destination = (booking.destination as { label?: string } | null)?.label ?? 'the drop';
+    const customerNotes = (booking.customerPreferences as { notes?: unknown } | null)?.notes;
+    await queueInboxInTransaction(transaction, {
+      uid: input.driverUid, id: `offer_${assignmentId}_manual_${now}`, type: 'assignment_offer', surface: 'driver',
+      title: `Trip ${String(booking.reference ?? input.bookingId)} is ready for you`,
+      body: `${pickup} to ${destination}. This offer stays open until a driver accepts or declines it.`,
+      route: '/', bookingId: input.bookingId,
+      data: {
+        assignmentId, bookingReference: String(booking.reference ?? input.bookingId), pickup, destination,
+        expiresAtMs: String(expiresAtMs),
+        ...(typeof customerNotes === 'string' && customerNotes.trim() ? { customerNotes: customerNotes.trim() } : {}),
+      },
+    });
     // Admin dispatch is the recovery path when automatic matching has already
     // placed an offer that the driver cannot take. Revoke those offers in the
     // same transaction before creating the selected driver's new offer.
@@ -888,20 +948,7 @@ export const manualAssign = onCall(CALLABLE_OPTIONS, async (request) => {
       payload: { assignmentId, strategy: 'manual_dispatch', reason: input.reason, driverUid: input.driverUid },
     });
   });
-  const pickup = (booking.pickup as { label?: string } | null)?.label ?? 'your pickup';
-  const destination = (booking.destination as { label?: string } | null)?.label ?? 'the drop';
-  const customerNotes = (booking.customerPreferences as { notes?: unknown } | null)?.notes;
-  await deliverInbox({
-    uid: input.driverUid, id: `offer_${assignmentId}`, type: 'assignment_offer', surface: 'driver',
-    title: `Trip ${String(booking.reference ?? input.bookingId)} is ready for you`,
-    body: `${pickup} to ${destination}. This offer stays open until a driver accepts or declines it.`,
-    route: '/', bookingId: input.bookingId,
-    data: {
-      assignmentId, bookingReference: String(booking.reference ?? input.bookingId), pickup, destination,
-      expiresAtMs: String(expiresAtMs),
-      ...(typeof customerNotes === 'string' && customerNotes.trim() ? { customerNotes: customerNotes.trim() } : {}),
-    },
-  });
+
   log({ fn: 'manualAssign', outcome: 'offered', actorUid: caller.uid, driverUid: input.driverUid, bookingId: input.bookingId, expiresAtMs });
   return { offered: true, assignmentId, expiresAtMs };
 });

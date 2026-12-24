@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Timestamp } from 'firebase-admin/firestore';
+import { Timestamp, type Transaction } from 'firebase-admin/firestore';
 import { notificationPath, type NotificationType } from '@drivx/domain';
 import { db, serverTimestamp } from './admin';
 
@@ -17,7 +17,7 @@ function outboxId(uid: string, surface: string, id: string): string {
  * The stable notification id means retries and concurrent triggers resolve to
  * the same inbox/outbox pair instead of stacking duplicate alerts.
  */
-export async function deliverInbox(input: {
+export type InboxMessage = {
   uid: string;
   id: string;
   type: NotificationType;
@@ -31,41 +31,32 @@ export async function deliverInbox(input: {
   route: string | null;
   bookingId: string | null;
   data?: Record<string, string> | null;
-}): Promise<boolean> {
+};
+
+/** Queue the inbox and push alongside the operation that created the update.
+ * All reads must happen before the calling transaction performs any writes.
+ */
+export async function queueInboxInTransaction(transaction: Transaction, input: InboxMessage): Promise<void> {
+  const inboxRef = db().doc(notificationPath(input.uid, input.id));
+  const outboxRef = db().collection('notificationPushOutbox').doc(outboxId(input.uid, input.surface, input.id));
+  const [inbox, outbox] = await Promise.all([transaction.get(inboxRef), transaction.get(outboxRef)]);
+  if (!inbox.exists) transaction.create(inboxRef, {
+    id: input.id, uid: input.uid, type: input.type, surface: input.surface,
+    title: input.title, body: input.body, route: input.route, bookingId: input.bookingId,
+    data: input.data ?? null, readAtMs: null, dedupeKey: input.id, createdAtMs: serverTimestamp(),
+  });
+  if (!outbox.exists) transaction.create(outboxRef, {
+    id: input.id, uid: input.uid, surface: input.surface,
+    title: input.pushTitle ?? input.title, body: input.pushBody ?? input.body,
+    route: input.route, bookingId: input.bookingId, data: input.data ?? null,
+    status: 'queued', sentTokenIds: [],
+    expiresAtMs: Timestamp.fromMillis(Date.now() + 30 * 86_400_000), createdAtMs: serverTimestamp(),
+  });
+}
+
+export async function deliverInbox(input: InboxMessage): Promise<boolean> {
   try {
-    const inboxRef = db().doc(notificationPath(input.uid, input.id));
-    const outboxRef = db().collection('notificationPushOutbox').doc(outboxId(input.uid, input.surface, input.id));
-    await db().runTransaction(async (transaction) => {
-      const [inbox, outbox] = await Promise.all([transaction.get(inboxRef), transaction.get(outboxRef)]);
-      if (!inbox.exists) transaction.create(inboxRef, {
-        id: input.id,
-        uid: input.uid,
-        type: input.type,
-        surface: input.surface,
-        title: input.title,
-        body: input.body,
-        route: input.route,
-        bookingId: input.bookingId,
-        data: input.data ?? null,
-        readAtMs: null,
-        dedupeKey: input.id,
-        createdAtMs: serverTimestamp(),
-      });
-      if (!outbox.exists) transaction.create(outboxRef, {
-        id: input.id,
-        uid: input.uid,
-        surface: input.surface,
-        title: input.pushTitle ?? input.title,
-        body: input.pushBody ?? input.body,
-        route: input.route,
-        bookingId: input.bookingId,
-        data: input.data ?? null,
-        status: 'queued',
-        sentTokenIds: [],
-        expiresAtMs: Timestamp.fromMillis(Date.now() + 30 * 86_400_000),
-        createdAtMs: serverTimestamp(),
-      });
-    });
+    await db().runTransaction((transaction) => queueInboxInTransaction(transaction, input));
     return true;
   } catch (error) {
     console.error(JSON.stringify({ level: 'error', fn: 'deliverInbox', outcome: 'inbox_outbox_write_failed', uid: input.uid, notificationId: input.id, code: (error as { code?: unknown })?.code ?? 'unknown' }));

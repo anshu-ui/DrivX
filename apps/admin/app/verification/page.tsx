@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   collection,
   doc,
@@ -28,6 +28,7 @@ import {
   toEpochMs,
 } from '@drivx/firebase-client';
 import { firebaseClients } from '../../lib/firebase';
+import PaidIncompleteDrivers from './PaidIncompleteDrivers';
 import {
   ConsoleHeader,
   StaffGate,
@@ -96,7 +97,7 @@ type DueRow = {
   providerOrderId: string | null;
 };
 
-type DuesView = { rows: DueRow[] } | { error: string };
+type DuesView = { uid: string; rows: DueRow[] } | { uid: string; error: string };
 
 type DetailView =
   | { uid: string; documents: ReviewDocument[] }
@@ -145,6 +146,13 @@ export default function DriverVerification() {
   const [queueView, setQueueView] = useState<QueueView | null>(null);
   const [allDrivers, setAllDrivers] = useState<DriverSummary[] | null>(null);
   const [allDriversError, setAllDriversError] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchRows, setSearchRows] = useState<DriverSummary[]>([]);
+  const [searchCursor, setSearchCursor] = useState<string | null>(null);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchRequest = useRef(0);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [detailView, setDetailView] = useState<DetailView | null>(null);
   const [driverInfo, setDriver] = useState<DriverSummary | null>(null);
@@ -285,6 +293,7 @@ export default function DriverVerification() {
       collection(db, COLLECTIONS.driverProfiles, selectedUid, SUBCOLLECTIONS.driverDues),
       (snap) =>
         setDuesView({
+          uid: selectedUid,
           rows: snap.docs.map((row) => {
             const data = row.data();
             return {
@@ -301,7 +310,7 @@ export default function DriverVerification() {
             };
           }),
         }),
-      (error) => setDuesView({ error: describe(error) }),
+      (error) => setDuesView({ uid: selectedUid, error: describe(error) }),
     );
     return () => {
       stopProfile();
@@ -326,8 +335,9 @@ export default function DriverVerification() {
       (!driverDocumentNeedsBack(type) || !!document.backPreviewUrl);
   });
 
-  const dues = duesView && 'rows' in duesView ? duesView.rows : null;
-  const duesError = duesView && 'error' in duesView ? duesView.error : null;
+  const selectedDues = duesView?.uid === selectedUid ? duesView : null;
+  const dues = selectedDues && 'rows' in selectedDues ? selectedDues.rows : null;
+  const duesError = selectedDues && 'error' in selectedDues ? selectedDues.error : null;
   const unpaid = (dues ?? []).filter((row) => row.status === 'unpaid');
   const outstandingPaise = unpaid.reduce((sum, row) => sum + row.totalPaise, 0);
   /**
@@ -337,6 +347,56 @@ export default function DriverVerification() {
    * recorded a trip payment under a driver's onboarding paperwork.
    */
   const onboardingFee = (dues ?? []).find((row) => row.id === 'onboarding_fee') ?? null;
+
+  function selectDriver(uid: string) {
+    setSelectedUid(uid);
+    setResetMessage(null);
+    setAccountMessage(null);
+    setFeeMessage(null);
+    setOutcome(null);
+    setDecisionError(null);
+    setReason('');
+  }
+
+  async function searchDrivers(query: string, cursor?: string) {
+    const request = ++searchRequest.current;
+    setSearchQuery(query);
+    setSearchBusy(true);
+    setSearchError(null);
+    if (!cursor) {
+      setSearchRows([]);
+      setSearchCursor(null);
+    }
+    try {
+      const result = await callFunction<
+        { query: string; cursor?: string },
+        { items: DriverSummary[]; nextCursor: string | null }
+      >(firebaseClients(), 'searchAdminDrivers', { query, ...(cursor ? { cursor } : {}) });
+      if (request !== searchRequest.current) return;
+      setSearchRows((current) => cursor ? [...current, ...result.items] : result.items);
+      setSearchCursor(result.nextCursor);
+    } catch (error) {
+      if (request === searchRequest.current) setSearchError(describe(error));
+    } finally {
+      if (request === searchRequest.current) setSearchBusy(false);
+    }
+  }
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const query = searchText.trim();
+    if (query.length >= 2) void searchDrivers(query);
+  }
+
+  function clearSearch() {
+    searchRequest.current += 1;
+    setSearchText('');
+    setSearchQuery('');
+    setSearchRows([]);
+    setSearchCursor(null);
+    setSearchError(null);
+    setSearchBusy(false);
+  }
 
   async function recordFee() {
     if (!selectedUid || !onboardingFee || onboardingFee.status !== 'unpaid') return;
@@ -403,7 +463,7 @@ export default function DriverVerification() {
 
   async function resetOnboarding() {
     if (!selectedUid) return;
-    const note = window.prompt('Why are you resetting this driver onboarding? Their uploaded documents will be removed. Paid fee and trip ledger history stay intact.');
+    const note = window.prompt('Why are you resetting this driver onboarding? Uploaded documents and unpaid onboarding charges will be cleared. Paid receipts and trip history stay intact.');
     if (!note || note.trim().length < 8) {
       setResetMessage('Reset cancelled. Enter a reason of at least 8 characters to continue.');
       return;
@@ -412,7 +472,7 @@ export default function DriverVerification() {
     setResetMessage(null);
     try {
       const result = await callFunction<{ driverUid: string; reason: string }, { documentsRemoved: number; paidOnboardingFeePreserved: boolean }>(firebaseClients(), 'resetDriverOnboarding', { driverUid: selectedUid, reason: note.trim() });
-      setResetMessage(`Onboarding reset. ${result.documentsRemoved} uploaded document(s) removed; ${result.paidOnboardingFeePreserved ? 'the verified fee payment remains on the ledger.' : 'the unpaid fee remains available to collect.'}`);
+      setResetMessage(`Onboarding reset. ${result.documentsRemoved} uploaded document(s) removed. ${result.paidOnboardingFeePreserved ? 'The verified fee payment remains on the ledger.' : 'The unpaid fee was cleared. A fresh fee uses the current Admin price after the next upload.'}`);
     } catch (error) {
       setResetMessage(describe(error));
     } finally {
@@ -458,8 +518,39 @@ export default function DriverVerification() {
             links={[{ href: '/', label: 'Overview' }, { href: '/bookings', label: 'Bookings & dispatch' }, { href: '/verification', label: 'Driver reviews' }, { href: '/dues', label: 'Earnings & dues' }, { href: '/pricing', label: 'Fare settings' }]}
           />
           <div className="console-content mx-auto w-full max-w-6xl px-6 py-8">
+          <PaidIncompleteDrivers selectedUid={selectedUid} onSelect={(uid) => {
+            selectDriver(uid);
+            document.getElementById('driver-review-details')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }} />
           <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
             <aside className="rounded-card border border-line bg-surface shadow-card">
+              <div className="border-b border-line px-5 py-4">
+                <form onSubmit={submitSearch} className="space-y-2">
+                  <label htmlFor="driver-search" className="text-sm font-semibold">Search drivers</label>
+                  <input id="driver-search" type="search" value={searchText} onChange={(event) => {
+                    setSearchText(event.target.value);
+                    if (!event.target.value) clearSearch();
+                  }} placeholder="Name, phone, email or driver ID" className="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink" />
+                  <div className="flex gap-2">
+                    <button type="submit" disabled={searchText.trim().length < 2 || searchBusy} className="rounded-control bg-accent px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{searchBusy ? 'Searching…' : 'Search'}</button>
+                    {searchQuery || searchText ? <button type="button" onClick={clearSearch} className="rounded-control border border-line px-3 py-2 text-sm">Clear</button> : null}
+                  </div>
+                </form>
+                {searchError ? <p role="alert" className="mt-2 text-sm text-badge-danger">{searchError}</p> : null}
+              </div>
+              {searchQuery ? <div className="px-5 py-4">
+                <h2 className="text-sm font-semibold">Search results</h2>
+                {!searchBusy && !searchError && !searchRows.length ? <p className="mt-2 text-sm text-ink-muted">{searchCursor ? 'No matches in this page yet. Continue searching.' : 'No matching drivers.'}</p> : null}
+                <ul className="mt-2 space-y-1">
+                  {searchRows.map((row) => <li key={row.uid}>
+                    <button type="button" onClick={() => selectDriver(row.uid)} aria-current={row.uid === selectedUid} className={`w-full rounded-control px-3 py-2 text-left text-sm hover:bg-surface-muted ${row.uid === selectedUid ? 'bg-accent-soft' : ''}`}>
+                      <span className="flex justify-between gap-2"><span className="truncate font-medium">{row.fullName}</span><span className="shrink-0 text-xs text-ink-muted">{STATUS_LABEL[row.verificationStatus] ?? row.verificationStatus}</span></span>
+                      <span className="mt-0.5 block font-mono text-xs text-ink-faint">{row.phoneE164}{row.driverId ? ` · ${row.driverId}` : ''}</span>
+                    </button>
+                  </li>)}
+                </ul>
+                {searchCursor ? <button type="button" disabled={searchBusy} onClick={() => void searchDrivers(searchQuery, searchCursor)} className="mt-3 rounded-control border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50">{searchBusy ? 'Searching…' : 'Search more'}</button> : null}
+              </div> : <>
               <div className="flex items-center justify-between border-b border-line px-5 py-4">
                 <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-ink-muted">
                   Awaiting review
@@ -489,7 +580,7 @@ export default function DriverVerification() {
                   <li key={row.uid}>
                     <button
                       type="button"
-                      onClick={() => setSelectedUid(row.uid)}
+                      onClick={() => selectDriver(row.uid)}
                       aria-current={row.uid === selectedUid}
                       className={`w-full border-b border-line px-5 py-4 text-left transition hover:bg-surface-muted ${
                         row.uid === selectedUid ? 'bg-accent-soft' : ''
@@ -513,16 +604,17 @@ export default function DriverVerification() {
                 {!allDrivers && !allDriversError ? <p className="mt-2 text-xs text-ink-muted">Loading accounts…</p> : null}
                 <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">
                   {allDrivers?.map((row) => <li key={`all-${row.uid}`}>
-                    <button type="button" onClick={() => setSelectedUid(row.uid)} aria-current={row.uid === selectedUid} className={`w-full rounded-control px-3 py-2 text-left text-sm hover:bg-surface-muted ${row.uid === selectedUid ? 'bg-accent-soft' : ''}`}>
+                    <button type="button" onClick={() => selectDriver(row.uid)} aria-current={row.uid === selectedUid} className={`w-full rounded-control px-3 py-2 text-left text-sm hover:bg-surface-muted ${row.uid === selectedUid ? 'bg-accent-soft' : ''}`}>
                       <span className="flex justify-between gap-2"><span className="truncate font-medium">{row.fullName}</span><span className="shrink-0 text-xs text-ink-muted">{STATUS_LABEL[row.verificationStatus] ?? row.verificationStatus}</span></span>
                       <span className="mt-0.5 block font-mono text-xs text-ink-faint">{row.phoneE164}</span>
                     </button>
                   </li>)}
                 </ul>
               </div>
+              </>}
             </aside>
 
-            <section>
+            <section id="driver-review-details" className="scroll-mt-4">
               {!selectedUid ? (
                 <p className="text-sm text-ink-muted">Pick a driver on the left.</p>
               ) : (
@@ -557,7 +649,7 @@ export default function DriverVerification() {
                       {driver ? <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
                         <button type="button" disabled={resetBusy} onClick={() => void resetOnboarding()} className="rounded-control border border-danger px-4 py-2 text-sm font-semibold text-badge-danger hover:bg-danger-soft disabled:opacity-50">{resetBusy ? 'Resetting…' : 'Reset onboarding'}</button>
                         <button type="button" disabled={accountBusy} onClick={() => void setAccountStatus()} className="rounded-control border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-muted disabled:opacity-50">{accountBusy ? 'Saving…' : driver.accountStatus === 'suspended' ? 'Reactivate account' : 'Suspend account'}</button>
-                        <p className="max-w-2xl text-xs text-ink-muted">Keeps the same phone login and payment/trip ledger; removes uploaded identity documents and returns the profile to onboarding.</p>
+                        <p className="max-w-2xl text-xs text-ink-muted">Keeps the phone login and paid receipts. Clears uploaded documents and unpaid onboarding fees so the next upload uses the current Admin price.</p>
                         {resetMessage ? <p role="status" className="w-full text-sm text-ink-muted">{resetMessage}</p> : null}
                         {accountMessage ? <p role="status" className="w-full text-sm text-ink-muted">{accountMessage}</p> : null}
                         <p className="w-full text-xs text-ink-faint">Suspended drivers are taken offline and excluded from new offers. Active trips must finish first. Reactivation also leaves the driver offline.</p>

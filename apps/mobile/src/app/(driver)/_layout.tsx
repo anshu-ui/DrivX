@@ -6,11 +6,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TabIcon } from '../../components/TabIcon';
 import { AppSurfaceGate } from '../../components/AppSurfaceGate';
 import { mobileTheme } from '../../features/mobileTheme';
+import { DriverLocationProvider } from '../../features/driver/DriverLocationProvider';
 
 export default function DriverLayout() {
-  const insets = useSafeAreaInsets();
   return (
     <AppSurfaceGate expects="driver">
+      <DriverLocationProvider>
+        <DriverTabs />
+      </DriverLocationProvider>
+    </AppSurfaceGate>
+  );
+}
+
+function DriverTabs() {
+  const insets = useSafeAreaInsets();
+  return (
       <ThemeProvider theme={mobileTheme}>
       <StatusBar style="dark" />
       <Tabs
@@ -106,6 +116,5 @@ export default function DriverLayout() {
         <Tabs.Screen name="documents" options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
       </Tabs>
       </ThemeProvider>
-    </AppSurfaceGate>
   );
 }

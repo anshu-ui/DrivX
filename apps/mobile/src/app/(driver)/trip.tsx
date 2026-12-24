@@ -28,7 +28,7 @@ import { BrandMark } from '../../components/BrandMark';
 import { TripMapPanel } from '../../features/customer/TripMapPanel';
 import { TripTrackingShare } from '../../features/customer/TripTrackingShare';
 import { useLiveCustomerFix, useLiveDriverFix } from '../../features/customer/liveLocation';
-import { usePublishDriverLocation } from '../../features/driver/dispatch';
+import { useDriverLocationControl } from '../../features/driver/DriverLocationProvider';
 import { TripChangeCard } from '../../features/trip/TripChangeCard';
 import { TripConditionCard } from '../../features/trip/TripConditionCard';
 import { PickupWaitCard } from '../../features/trip/PickupWaitCard';
@@ -46,14 +46,34 @@ import { PickupWaitCard } from '../../features/trip/PickupWaitCard';
 export default function DriverTrip() {
   const theme = useTheme();
   const trip = useDriverTrip();
+  const [completedReceipt, setCompletedReceipt] = useState<{
+    reference: string;
+    fare: FareBreakdown;
+    remittancePaise: number | null;
+  } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  usePublishDriverLocation(false, trip.data?.id ?? null);
+  const location = useDriverLocationControl();
   const driverFix = useLiveDriverFix(trip.data?.id, Boolean(trip.data));
   const customerFix = useLiveCustomerFix(trip.data?.id, Boolean(trip.data?.startOdometerKm !== null && trip.data?.startOdometerKm !== undefined));
+
+  if (completedReceipt) {
+    return <Screen><Card style={{ gap: theme.spacing.md }}>
+      <Text variant="overline" tone="success">TRIP COMPLETE · {completedReceipt.reference}</Text>
+      <Text variant="subheading">Collect this from the customer</Text>
+      <Text variant="fare" tone="brand">{money(completedReceipt.fare.totalPaise)}</Text>
+      <Text variant="caption" tone="muted">Final fare · GST included</Text>
+      <FareLines fare={completedReceipt.fare} />
+      {completedReceipt.remittancePaise !== null ? <Text variant="caption" tone="muted">
+        Your commission and applicable tax for this trip: {money(completedReceipt.remittancePaise)}. It is added to today’s end-of-day settlement.
+      </Text> : null}
+      <Text variant="caption" tone="muted">Keep this fare screen open until you have collected the amount and checked the breakdown. DrivX attempts email delivery to both accounts when an email is on file. WhatsApp delivery follows each account’s trip-update consent and Meta delivery status.</Text>
+      <Button label="Done · open Trips" onPress={() => router.replace('/(driver)/trips')} appearance="primary" fullWidth />
+    </Card></Screen>;
+  }
 
   if (trip.isPending) {
     return (
@@ -109,9 +129,16 @@ export default function DriverTrip() {
   }
 
   const started = view.startOdometerKm !== null;
+  const pickupStage = ['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status);
+  const liveRoute = driverFix?.etaTarget === (pickupStage ? 'pickup' : 'destination')
+    ? driverFix.routePolyline
+    : null;
+  const routePolyline = view.serviceTypeId === 'chauffeur_daily' && !pickupStage
+    ? null
+    : liveRoute ?? (pickupStage ? view.pickupRoutePolyline : view.routePolyline);
 
   return (
-    <Screen>
+    <Screen keepNativeViewsMounted>
       <View style={{ gap: theme.spacing.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.md }}>
           <BrandMark />
@@ -173,6 +200,18 @@ export default function DriverTrip() {
           ) : null}
         </Card>
 
+        <TripMapPanel
+          pickup={view.pickup}
+          destination={view.serviceTypeId === 'chauffeur_daily' ? null : view.destination}
+          stops={view.stops}
+          driverFix={driverFix}
+          customerFix={customerFix}
+          routeMode={pickupStage ? 'pickup' : 'trip'}
+          routePolyline={routePolyline}
+          driverTitle="Your live location"
+          title={view.serviceTypeId === 'chauffeur_daily' ? 'Daily duty pickup' : 'Pickup and drop-off'}
+        />
+
         <TripChangeCard bookingId={view.id} status={view.status} serviceTypeId={view.serviceTypeId}
           tripDirection={view.tripDirection} stopCount={view.stops.length} pending={view.pendingTripChange} driver />
 
@@ -215,19 +254,21 @@ export default function DriverTrip() {
           )}
         </Card>
 
-        <TripMapPanel
-          pickup={view.pickup}
-          destination={view.serviceTypeId === 'chauffeur_daily' ? null : view.destination}
-          stops={view.stops}
-          driverFix={driverFix}
-          customerFix={customerFix}
-          routeMode={['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? 'pickup' : 'trip'}
-          routePolyline={view.serviceTypeId === 'chauffeur_daily' ? null : driverFix && driverFix.etaTarget === (['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? 'pickup' : 'destination')
-            ? driverFix.routePolyline
-            : ['assigned', 'driver_en_route', 'driver_arrived'].includes(view.status) ? view.pickupRoutePolyline : view.routePolyline}
-          driverTitle="Your live location"
-          title={view.serviceTypeId === 'chauffeur_daily' ? 'Daily duty pickup' : 'Pickup and drop-off'}
-        />
+        {location.status !== 'sharing' ? <Card tone="inset" style={{ gap: theme.spacing.xs }}>
+          <Text variant="bodyStrong" tone="brand">Live location</Text>
+          <Text variant="caption" tone="muted">
+            {location.status === 'starting' ? 'Starting GPS and connecting to the trip…'
+              : location.status === 'permission_required' ? 'Allow location access in your device settings to share your position.'
+              : location.status === 'weak_signal' ? 'GPS accuracy is low. Move to an open area and try again.'
+              : location.status === 'foreground_only' ? 'Location is sharing while DrivX is open. Enable background location in settings to keep sharing when you switch apps.'
+              : location.status === 'error' ? 'Location could not be shared. Check GPS and your internet connection, then retry.'
+              : 'Location sharing has not started yet.'}
+          </Text>
+          {location.status === 'foreground_only' ? <Button label="Enable background location" appearance="secondary" onPress={() => void location.enableBackground().catch(location.retry)} /> : null}
+          {location.status === 'permission_required' || location.status === 'foreground_only'
+            ? <Button label="Open location settings" appearance="ghost" onPress={() => void Linking.openSettings().catch(location.retry)} />
+            : location.status !== 'starting' ? <Button label="Retry location" appearance="secondary" onPress={location.retry} /> : null}
+        </Card> : null}
         {driverFix ? <Card tone="inset" style={{ gap: theme.spacing.xxs }}>
           <Text variant="bodyStrong" tone="brand">Your location is sharing for this trip</Text>
           <Text variant="caption" tone="muted">{driverFix.stale ? 'GPS update is delayed' : 'Live location updated'} · {dateTime(driverFix.receivedAtMs)}</Text>
@@ -252,7 +293,7 @@ export default function DriverTrip() {
         {view.conditionReportOptIn ? <TripConditionCard bookingId={view.id} driver status={view.status} /> : null}
         {!started ? <StartForm trip={view} /> : null}
 
-        {started ? <CloseForm trip={view} /> : null}
+        {started ? <CloseForm trip={view} onCompleted={(result) => setCompletedReceipt({ reference: view.reference, ...result })} /> : null}
 
         <Card tone="inset">
           <Text variant="caption" tone="faint">
@@ -433,46 +474,15 @@ function StartForm({ trip }: { trip: DriverTripView }) {
 }
 
 /** The end code, the closing reading, and the bill that follows. */
-function CloseForm({ trip }: { trip: DriverTripView }) {
+function CloseForm({ trip, onCompleted }: {
+  trip: DriverTripView;
+  onCompleted: (result: { fare: FareBreakdown; remittancePaise: number | null }) => void;
+}) {
   const theme = useTheme();
   const close = useEndTrip();
   const [code, setCode] = useState('');
   const [km, setKm] = useState('');
-  const [outcome, setOutcome] = useState<null | string | { fare: FareBreakdown; remittancePaise: number | null }>(
-    null,
-  );
-
-  if (outcome && typeof outcome !== 'string') {
-    return (
-      <Card style={{ gap: theme.spacing.xs }}>
-        <Text variant="subheading" tone="brand">
-          Trip closed
-        </Text>
-        <Text variant="fare" tone="brand">
-          {money(outcome.fare.totalPaise)}
-        </Text>
-        <Text variant="caption" tone="muted">
-          {outcome.fare.items.map((item) => `${item.label} ${money(item.amountPaise)}`).join(' · ')}
-        </Text>
-        <Text variant="caption" tone="faint">
-          Subtotal {money(outcome.fare.subtotalPaise)} · tax {money(outcome.fare.taxPaise)}
-        </Text>
-        {outcome.remittancePaise !== null ? (
-          <Text variant="caption" tone="warning">
-            Your full remittance for this trip is {money(outcome.remittancePaise)}, and it is on your dues
-            until it is paid.
-          </Text>
-        ) : null}
-        <Button
-          label="Back to Duty"
-          onPress={() => router.replace('/(driver)')}
-          appearance="primary"
-          size="sm"
-          style={{ marginTop: theme.spacing.sm }}
-        />
-      </Card>
-    );
-  }
+  const [outcome, setOutcome] = useState<string | null>(null);
 
   const submit = () => {
     const reading = Number(km);
@@ -492,7 +502,7 @@ function CloseForm({ trip }: { trip: DriverTripView }) {
       }
       setKm('');
       setCode('');
-      setOutcome({
+      onCompleted({
         fare: result.result.finalFare,
         remittancePaise: result.result.remittancePaise,
       });
@@ -505,9 +515,8 @@ function CloseForm({ trip }: { trip: DriverTripView }) {
         Close the trip
       </Text>
       <Text variant="caption" tone="muted">
-        Collect the final fare in cash from the customer first. Then ask for their end code and read
-        the dial one last time. Closing records the cash fare and prices the trip between those two
-        odometer readings.
+        Ask the customer for the end code and read the closing odometer. DrivX will show the final
+        amount and GST breakdown; collect the amount shown before leaving the trip screen.
       </Text>
       <Field
         label="Customer's end code"

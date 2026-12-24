@@ -131,7 +131,7 @@ export async function saveBackupPolicyForCaller(caller: Caller, raw: unknown) {
   return result.data;
 }
 
-export const sweepBackupDispatch = onSchedule({ region: REGION, schedule: 'every 5 minutes', memory: '256MiB' }, async () => {
+export const sweepBackupDispatch = onSchedule({ region: REGION, schedule: 'every 5 minutes', memory: '256MiB', cpu: 'gcf_gen1', maxInstances: 1 }, async () => {
   const locked = await db().collection('bookings').where('backupDispatchLocked', '==', true).limit(50).get();
   for (const d of locked.docs) {
     try { await finishRelease(d.id); } catch (e) { console.error('Backup release retry failed', d.id, String(e)); }

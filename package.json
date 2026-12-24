@@ -16,6 +16,8 @@
     "mobile:web": "npm --workspace @drivx/mobile run web",
     "mobile:dev-build": "npm --workspace @drivx/mobile run prebuild:dev",
     "admin": "npm --workspace @drivx/admin run dev",
+    "cabwick": "node --disable-warning=ExperimentalWarning --env-file-if-exists=apps/cabwick/.env.local apps/cabwick/server.mjs",
+    "test:cabwick": "node --disable-warning=ExperimentalWarning --test apps/cabwick/server.test.mjs",
     "emulators": "bash scripts/emulators.sh",
     "seed": "node scripts/seed.mjs",
     "seed:catalogue": "node scripts/seed.mjs --catalogue",

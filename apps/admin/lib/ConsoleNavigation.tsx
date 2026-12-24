@@ -15,6 +15,7 @@ const groups: Group[] = [
     { href: '/backup-dispatch', label: 'Backup dispatch', icon: 'route', admin: true },
     { href: '/support', label: 'Support inbox', icon: 'message' },
     { href: '/service-alerts', label: 'Service alerts', icon: 'pulse' },
+    { href: '/speed-safety', label: 'Speed safety review', icon: 'pulse', admin: true },
   ] },
   { label: 'People', items: [
     { href: '/customers', label: 'Customers', icon: 'people', admin: true },

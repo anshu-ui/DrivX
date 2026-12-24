@@ -66,6 +66,12 @@ type DueRow = {
   method: string | null;
   reference: string | null;
   settledBy: string | null;
+  dailySettlementDueId: string | null;
+  settlementDay: string | null;
+  commissionPaise: number;
+  commissionRates: number[];
+  speedPenaltyPaise: number;
+  childBreakdown: { bookingId: string | null; title: string; kind: string; rate: number | null; totalPaise: number }[];
 };
 
 type DriverFace = {
@@ -95,6 +101,8 @@ const KIND_LABEL: Record<DriverDueKind, string> = {
   onboarding_fee: 'Onboarding fee',
   commission: 'Trip remittance',
   late_arrival_penalty: 'Late start penalty',
+  speed_penalty: 'Speed safety penalty',
+  daily_settlement: 'Daily settlement',
 };
 
 function readDue(snap: { id: string; ref: { path: string }; data: () => DocumentData }): DueRow | null {
@@ -108,7 +116,9 @@ function readDue(snap: { id: string; ref: { path: string }; data: () => Document
     dueId: snap.id,
     driverUid,
     status: String(data.status ?? 'unpaid'),
-    kind: data.kind === 'commission' || data.kind === 'late_arrival_penalty' ? data.kind : 'onboarding_fee',
+    kind: data.kind === 'commission' || data.kind === 'late_arrival_penalty' || data.kind === 'speed_penalty' || data.kind === 'daily_settlement'
+      ? data.kind
+      : 'onboarding_fee',
     title: typeof data.title === 'string' ? data.title : 'Amount due',
     bookingId: typeof data.bookingId === 'string' ? data.bookingId : null,
     basePaise: Number(data.basePaise ?? 0),
@@ -128,6 +138,21 @@ function readDue(snap: { id: string; ref: { path: string }; data: () => Document
     method: typeof data.method === 'string' ? data.method : null,
     reference: typeof data.reference === 'string' ? data.reference : null,
     settledBy: typeof data.settledBy === 'string' ? data.settledBy : null,
+    dailySettlementDueId: typeof data.dailySettlementDueId === 'string' ? data.dailySettlementDueId : null,
+    settlementDay: typeof data.settlementDay === 'string' ? data.settlementDay : null,
+    commissionPaise: Number(data.commissionPaise ?? 0),
+    commissionRates: Array.isArray(data.commissionRates) ? data.commissionRates.filter((rate): rate is number => typeof rate === 'number') : [],
+    speedPenaltyPaise: Number(data.speedPenaltyPaise ?? 0),
+    childBreakdown: Array.isArray(data.childBreakdown) ? data.childBreakdown.map((item) => {
+      const part = item && typeof item === 'object' ? item as Record<string, unknown> : {};
+      return {
+        bookingId: typeof part.bookingId === 'string' ? part.bookingId : null,
+        title: typeof part.title === 'string' ? part.title : 'Trip charge',
+        kind: typeof part.kind === 'string' ? part.kind : 'commission',
+          rate: typeof part.rate === 'number' ? part.rate : null,
+        totalPaise: Number(part.totalPaise ?? 0),
+      };
+    }) : [],
   };
 }
 
@@ -273,8 +298,10 @@ function DuesBoard({ reviewer }: { reviewer: Reviewer }) {
   }, []);
 
   const allRows = view && 'rows' in view ? view.rows : null;
-  const rows = allRows?.filter((row) => row.status === 'unpaid') ?? null;
-  const successfulPayments = allRows?.filter((row) => row.status === 'paid' && row.settledBy === 'cashfree') ?? [];
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const accruingToday = allRows?.filter((row) => row.status === 'unpaid' && !row.dailySettlementDueId && row.settlementDay === today && (row.kind === 'commission' || row.kind === 'speed_penalty')) ?? [];
+  const rows = allRows?.filter((row) => row.status === 'unpaid' && !row.dailySettlementDueId && !accruingToday.includes(row)) ?? null;
+  const successfulPayments = allRows?.filter((row) => row.status === 'paid' && row.settledBy === 'cashfree' && !row.dailySettlementDueId) ?? [];
   const listError = view && 'error' in view ? view.error : null;
 
   const groups: Group[] = [];
@@ -297,9 +324,14 @@ function DuesBoard({ reviewer }: { reviewer: Reviewer }) {
   }
 
   const totalPaise = (rows ?? []).reduce((sum, row) => sum + row.totalPaise, 0);
-  const commissionRows = (rows ?? []).filter((row) => row.kind === 'commission');
-  const commissionPaise = commissionRows.reduce((sum, row) => sum + row.totalPaise, 0);
-  const feePaise = totalPaise - commissionPaise;
+  const commissionRows = (rows ?? []).filter((row) => row.kind === 'commission' || row.kind === 'daily_settlement');
+  const commissionPaise = commissionRows.reduce((sum, row) => sum + (row.kind === 'daily_settlement'
+    ? row.commissionPaise + row.gstPaise + row.fareTaxPaise + row.tdsPaise
+    : row.totalPaise), 0);
+  const penaltyPaise = (rows ?? []).reduce((sum, row) => sum + (row.kind === 'daily_settlement'
+    ? row.speedPenaltyPaise
+    : row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty' ? row.totalPaise : 0), 0);
+  const feePaise = (rows ?? []).filter((row) => row.kind === 'onboarding_fee').reduce((sum, row) => sum + row.totalPaise, 0);
   /**
    * The rates that are actually on the ledger. Each trip was billed at the rate
    * the office had set when it was booked, so a panel quoting one number for the
@@ -307,7 +339,7 @@ function DuesBoard({ reviewer }: { reviewer: Reviewer }) {
    */
   const billedRates = [
     ...new Set(
-      commissionRows.map((row) => row.rate).filter((rate): rate is number => typeof rate === 'number'),
+      commissionRows.flatMap((row) => row.kind === 'daily_settlement' ? row.commissionRates : row.rate === null ? [] : [row.rate]),
     ),
   ].sort((a, b) => a - b);
 
@@ -328,7 +360,7 @@ function DuesBoard({ reviewer }: { reviewer: Reviewer }) {
           </p>
         ) : null}
 
-        <dl className="mt-4 grid gap-4 sm:grid-cols-3">
+        <dl className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <div>
             <dt className="text-xs uppercase tracking-[0.14em] text-ink-faint">Total to collect</dt>
             <dd className="mt-1 font-mono text-2xl font-semibold">{rows === null ? '—' : formatINR(totalPaise)}</dd>
@@ -344,17 +376,26 @@ function DuesBoard({ reviewer }: { reviewer: Reviewer }) {
             <dd className="mt-1 font-mono text-xl">{rows === null ? '—' : formatINR(commissionPaise)}</dd>
           </div>
           <div>
+            <dt className="text-xs uppercase tracking-[0.14em] text-ink-faint">Safety penalties</dt>
+            <dd className="mt-1 font-mono text-xl">{rows === null ? '—' : formatINR(penaltyPaise)}</dd>
+          </div>
+          <div>
             <dt className="text-xs uppercase tracking-[0.14em] text-ink-faint">Onboarding fees</dt>
             <dd className="mt-1 font-mono text-xl">{rows === null ? '—' : formatINR(feePaise)}</dd>
           </div>
         </dl>
 
         <p className="mt-4 text-xs text-ink-faint">
-          {groups.length} driver{groups.length === 1 ? '' : 's'} hold{groups.length === 1 ? 's' : ''}{' '}
-          an unpaid row. While one is unpaid the server refuses that driver a new booking when they
-          answer an offer or go online — a driver in the middle of a trip is never cut off over money.
+          {groups.length === 1 ? '1 driver has' : `${groups.length} drivers have`}{' '}
+          an unpaid previous-day or onboarding balance. Current-day commission accrues until the 00:05 IST settlement; no driver is stopped mid-trip.
         </p>
       </section>
+
+      {accruingToday.length > 0 ? <section className="mt-6 rounded-card border border-line bg-surface p-6 shadow-card">
+        <h2 className="text-lg font-semibold">Accruing today · settles after midnight IST</h2>
+        <p className="mt-1 text-sm text-ink-muted">These rows are part of the driver’s end-of-day total and cannot be paid separately during today’s duty.</p>
+        <ul className="mt-4 divide-y divide-line border-t border-line">{accruingToday.map((row) => <li key={`${row.driverUid}-${row.dueId}`} className="flex flex-wrap justify-between gap-3 py-3"><span>{faces[row.driverUid]?.fullName ?? `Driver ${row.driverUid.slice(0, 8)}`} · {row.title}</span><strong className="font-mono">{formatINR(row.totalPaise)}</strong></li>)}</ul>
+      </section> : null}
 
       <section className="mt-6 rounded-card border border-line bg-surface p-6 shadow-card">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -466,10 +507,12 @@ function DriverDues({ group, canRecord }: { group: Group; canRecord: boolean }) 
                 {row.createdAtMs === null ? 'no date on the row' : `billed ${stamp(row.createdAtMs)}`}
               </p>
               {row.kind === 'commission' ? <p className="mt-1 text-xs text-ink-muted">Commission tax: {taxDescription('commission GST', row.gstPaise, row.gstRate, row.gstType).join(' · ')} · Customer tax to remit: {taxDescription('fare GST', row.fareTaxPaise, row.fareTaxRate, row.gstType).join(' · ')}{row.tdsPaise > 0 ? ` · Legacy TDS ${formatINR(row.tdsPaise)}` : ''}</p> : null}
+              {row.kind === 'daily_settlement' && row.childBreakdown.length > 0 ? <ul className="mt-2 space-y-1 text-xs text-ink-muted">{row.childBreakdown.map((part) => <li key={part.bookingId ?? part.title}>{part.title} · {KIND_LABEL[part.kind as DriverDueKind] ?? 'Trip charge'} · {formatINR(part.totalPaise)}</li>)}</ul> : null}
             </div>
             <p className="font-mono text-sm">
-              {formatINR(row.basePaise)} + {Math.round(row.gstRate * 100)}% commission GST {formatINR(row.gstPaise)}
-              {row.kind === 'commission' ? ` + fare GST ${formatINR(row.fareTaxPaise)}${row.tdsPaise > 0 ? ` + legacy TDS ${formatINR(row.tdsPaise)}` : ''} = ` : ' = '}
+              {row.kind === 'daily_settlement'
+                ? `Commission ${formatINR(row.commissionPaise)} + approved safety penalties ${formatINR(row.speedPenaltyPaise)} + commission GST ${formatINR(row.gstPaise)} + customer fare GST ${formatINR(row.fareTaxPaise)} = `
+                : `${formatINR(row.basePaise)} + ${Math.round(row.gstRate * 100)}% commission GST ${formatINR(row.gstPaise)}${row.kind === 'commission' ? ` + fare GST ${formatINR(row.fareTaxPaise)}${row.tdsPaise > 0 ? ` + legacy TDS ${formatINR(row.tdsPaise)}` : ''} = ` : ' = '}`}
               <span className="font-semibold">{formatINR(row.totalPaise)}</span>
             </p>
           </li>

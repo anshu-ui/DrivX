@@ -524,6 +524,16 @@ try {
   check('the right code and the opening reading start the trip',
     started.data.status === 'trip_started' && started.data.startOdometerKm === DIAL_OPEN,
     `${started.data.status} at ${started.data.startOdometerKm} km`);
+  const replay = await callable(driver, 'verifyTripOtp', {
+    bookingId, code: startCode, odometerKm: DIAL_OPEN,
+  });
+  check('retrying the identical start returns the original trip without starting again',
+    replay.data.status === 'trip_started' && replay.data.tripStartedAtMs === started.data.tripStartedAtMs,
+    `start time ${replay.data.tripStartedAtMs}`);
+  const changedReplay = await callFailure(callable(driver, 'verifyTripOtp', {
+    bookingId, code: startCode, odometerKm: DIAL_OPEN + 1,
+  }));
+  check('a replay cannot change the opening odometer', changedReplay.code === 'failed-precondition', changedReplay.code);
   const openDoc = (await readBooking(bookingId)).data;
   check('13 minutes at pickup capture 10 free and 3 chargeable minutes',
     openDoc.pickupWaitingMinutes === 13 && openDoc.runningFare.items.find((item) => item.key === 'waiting')?.amountPaise === 600,

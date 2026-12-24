@@ -14,9 +14,9 @@ import {
 import { authAdmin, db, epochMs, rtdb, serverTimestamp } from '../lib/admin';
 import { CALLABLE_OPTIONS } from '../lib/config';
 import { failedPrecondition, notFound, parseInput, permissionDenied } from '../lib/errors';
-import { requireCustomer, requireDriver } from '../lib/guards';
+import { requireCustomer, requireDriver, type Caller } from '../lib/guards';
 import { deliverInbox } from '../lib/notify';
-import { consumeTripOtp, ensureTripOtp, type TripOtpPurpose } from '../lib/otp';
+import { checkTripOtpInTransaction, consumeTripOtp, ensureTripOtp, wrongTripOtp, type TripOtpPurpose } from '../lib/otp';
 import { asRule, meteredTrip } from '../lib/pricing';
 import { billableCompletion, configuredCommissionTerms } from '../lib/dues';
 
@@ -426,14 +426,24 @@ export async function tripCodesForCustomer(callerUid: string, raw: unknown) {
  * trip only after that server-recorded arrival, and the fare includes any
  * chargeable pickup wait accumulated before the customer shares the code.
  */
-export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
-  const caller = requireDriver(request);
-  const input = parseInput(verifyOtpRef, request.data);
+export const verifyTripOtp = onCall({ ...CALLABLE_OPTIONS, cpu: 'gcf_gen1', maxInstances: 1 }, async (request) =>
+  verifyTripOtpForCaller(requireDriver(request), request.data));
+
+/** Shared by the callable and authenticated gateway. */
+export async function verifyTripOtpForCaller(caller: Caller, rawInput: unknown) {
+  const input = parseInput(verifyOtpRef, rawInput);
   const booking = await readBooking(input.bookingId);
   assertAssignedDriver(booking, caller.uid);
 
   const status = booking.status as BookingStatus;
   if (status === 'trip_started' || status === 'in_progress') {
+    if (booking.startOdometerKm === input.odometerKm) {
+      await db().runTransaction((tx) => checkTripOtpInTransaction(tx, {
+        bookingId: input.bookingId, purpose: 'trip_start', code: input.code, actorUid: caller.uid,
+      }, true));
+      await syncStartedTripTracking(input.bookingId, booking, caller.uid, epochMs(booking.tripStartedAtMs) ?? Date.now());
+      return { bookingId: input.bookingId, status: 'trip_started' as const, startOdometerKm: input.odometerKm, tripStartedAtMs: epochMs(booking.tripStartedAtMs) };
+    }
     throw failedPrecondition('This trip is already running. Post the meter reading instead.');
   }
   if (status !== 'driver_arrived') {
@@ -467,8 +477,6 @@ export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
     nowMs: now,
   });
 
-  await consumeTripOtp({ bookingId: input.bookingId, purpose: 'trip_start', code: input.code, actorUid: caller.uid });
-
   const policySnap = await db().doc(`${COLLECTIONS.appConfig}/driverPerformance`).get();
   const policy = policySnap.data() ?? {};
   const graceMinutes = Number.isInteger(policy.arrivalGraceMinutes) && Number(policy.arrivalGraceMinutes) >= 0
@@ -483,15 +491,25 @@ export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
   const onTime = startOtpLateSeconds !== null && startOtpLateSeconds === 0;
   const driverRef = db().doc(`driverProfiles/${caller.uid}`);
   const bookingRefDoc = db().doc(bookingRefPath(input.bookingId));
-  await db().runTransaction(async (tx) => {
+  const outcome = await db().runTransaction(async (tx) => {
     const [freshBooking, freshDriver] = await Promise.all([tx.get(bookingRefDoc), tx.get(driverRef)]);
     if (!freshBooking.exists || freshBooking.get('assignedDriverUid') !== caller.uid) {
       throw permissionDenied('This booking is no longer assigned to your driver account.');
     }
     const freshStatus = String(freshBooking.get('status') ?? '');
+    if ((freshStatus === 'trip_started' || freshStatus === 'in_progress') && freshBooking.get('startOdometerKm') === input.odometerKm) {
+      await checkTripOtpInTransaction(tx, {
+        bookingId: input.bookingId, purpose: 'trip_start', code: input.code, actorUid: caller.uid,
+      }, true);
+      return { result: 'replayed' as const, startedAtMs: epochMs(freshBooking.get('tripStartedAtMs')) ?? now };
+    }
     if (freshStatus !== 'driver_arrived') {
       throw failedPrecondition(`A trip cannot be started from "${freshStatus}".`);
     }
+    const codeCheck = await checkTripOtpInTransaction(tx, {
+      bookingId: input.bookingId, purpose: 'trip_start', code: input.code, actorUid: caller.uid,
+    });
+    if (codeCheck.result === 'wrong') return { result: 'wrong' as const, triesLeft: codeCheck.triesLeft };
     tx.update(bookingRefDoc, {
     status: 'trip_started',
     tripStartedAtMs: now,
@@ -523,43 +541,43 @@ export const verifyTripOtp = onCall(CALLABLE_OPTIONS, async (request) => {
         updatedAtMs: serverTimestamp(),
       });
     }
+    for (const type of ['otp_verified', 'trip_started'] as const) {
+      const eventId = `ev-${type}`;
+      tx.set(db().doc(tripEventPath(input.bookingId, eventId)), {
+        id: eventId, bookingId: input.bookingId, type, atMs: serverTimestamp(),
+        actor: { uid: caller.uid, role: 'driver' }, location: null, geofenceKind: null,
+        fromStatus: status, toStatus: 'trip_started',
+        payload: type === 'otp_verified' ? { purpose: 'trip_start', startOdometerKm: input.odometerKm }
+          : { startOdometerKm: input.odometerKm, pickupWaitingMinutes: waitMinutes, arrivalWasManual: Boolean(booking.arrivalConfirmedManually) },
+      });
+    }
+    return { result: 'started' as const, startedAtMs: now };
   });
+  if (outcome.result === 'wrong') wrongTripOtp(outcome.triesLeft);
 
-  // The customer's live map is only reachable while this node says tracking is
-  // authorised on the booking — `database.rules.json` reads it on every write.
-  await rtdb()
-    .ref(`authz/${input.bookingId}`)
-    .set({
-      bookingId: input.bookingId,
-      driverUid: caller.uid,
-      customerUid: booking.customerUid ?? null,
-      trackingEnabled: true,
-      startedAtMs: now,
-      sharedWith: { [caller.uid]: true, [String(booking.customerUid ?? '')]: true },
-    });
-
-  await writeEvent({
-    bookingId: input.bookingId,
-    type: 'otp_verified',
-    actorUid: caller.uid,
-    actorRole: 'driver',
-    fromStatus: status,
-    toStatus: 'trip_started',
-    payload: { purpose: 'trip_start', startOdometerKm: input.odometerKm },
-  });
-  await writeEvent({
-    bookingId: input.bookingId,
-    type: 'trip_started',
-    actorUid: caller.uid,
-    actorRole: 'driver',
-    fromStatus: status,
-    toStatus: 'trip_started',
-    payload: { startOdometerKm: input.odometerKm, pickupWaitingMinutes: waitMinutes, arrivalWasManual: Boolean(booking.arrivalConfirmedManually) },
-  });
+  // The trip and code are committed together. A transient tracking sync failure
+  // must not tell the driver that an already-started trip failed.
+  await syncStartedTripTracking(input.bookingId, booking, caller.uid, outcome.startedAtMs);
 
   log({ fn: 'verifyTripOtp', outcome: 'started', actorUid: caller.uid, bookingId: input.bookingId, startOdometerKm: input.odometerKm });
-  return { bookingId: input.bookingId, status: 'trip_started', startOdometerKm: input.odometerKm, tripStartedAtMs: now };
-});
+  return { bookingId: input.bookingId, status: 'trip_started' as const, startOdometerKm: input.odometerKm, tripStartedAtMs: outcome.startedAtMs };
+}
+
+async function syncStartedTripTracking(bookingId: string, booking: Record<string, unknown>, driverUid: string, startedAtMs: number) {
+  const customerUid = typeof booking.customerUid === 'string' ? booking.customerUid : null;
+  try {
+    await rtdb().ref(`authz/${bookingId}`).transaction((current) => {
+      // Never reopen tracking after the trip has been closed.
+      if (current && current.trackingEnabled === false) return undefined;
+      return {
+        ...(current ?? {}), bookingId, driverUid, customerUid, trackingEnabled: true, startedAtMs,
+        sharedWith: { ...(current?.sharedWith ?? {}), [driverUid]: true, ...(customerUid ? { [customerUid]: true } : {}) },
+      };
+    });
+  } catch (error) {
+    console.warn(JSON.stringify({ level: 'warn', fn: 'verifyTripOtp', outcome: 'tracking_sync_failed', bookingId, code: (error as { code?: unknown })?.code ?? 'unknown' }));
+  }
+}
 
 /**
  * Driver: the reading as it stands, and the running fare with it.
@@ -901,9 +919,15 @@ export const confirmCompletion = onCall(CALLABLE_OPTIONS, async (request) => {
 });
 
 /** Record the assigned driver's arrival only when their fresh GPS fix is at pickup. */
-export const confirmArrival = onCall(CALLABLE_OPTIONS, async (request) => {
-  const caller = requireDriver(request);
-  const input = parseInput(bookingRef, request.data);
+export const confirmArrival = onCall({
+  ...CALLABLE_OPTIONS, cpu: 1, concurrency: 20, maxInstances: 1,
+}, async (request) => confirmArrivalForCaller(requireDriver(request), request.data));
+
+const arrivalInput = bookingRef.extend({ source: z.enum(['driver_tap', 'gps']).default('driver_tap') });
+
+/** The gateway and callable share the same assigned-driver and GPS checks. */
+export async function confirmArrivalForCaller(caller: Caller, rawInput: unknown) {
+  const input = parseInput(arrivalInput, rawInput);
   const bookingRefDoc = db().doc(bookingRefPath(input.bookingId));
   const booking = await readBooking(input.bookingId);
   assertAssignedDriver(booking, caller.uid);
@@ -967,13 +991,12 @@ export const confirmArrival = onCall(CALLABLE_OPTIONS, async (request) => {
   const arrivalConfirmedAtMs = now;
   const scheduledForMs = epochMs(booking.scheduledForMs);
   const waitingStartedAtMs = Math.max(arrivalConfirmedAtMs, scheduledForMs ?? arrivalConfirmedAtMs);
-  let changed = false;
-  await db().runTransaction(async (tx) => {
+  const changed = await db().runTransaction(async (tx) => {
     const fresh = await tx.get(bookingRefDoc);
     if (!fresh.exists || fresh.get('assignedDriverUid') !== caller.uid) {
       throw permissionDenied('This booking is no longer assigned to your driver account.');
     }
-    if (fresh.get('status') === 'driver_arrived') return;
+    if (fresh.get('status') === 'driver_arrived') return false;
     const currentStatus = String(fresh.get('status') ?? '');
     if (currentStatus !== 'assigned' && currentStatus !== 'driver_en_route') {
       throw failedPrecondition(`Pickup arrival cannot be recorded from "${currentStatus}".`);
@@ -981,15 +1004,23 @@ export const confirmArrival = onCall(CALLABLE_OPTIONS, async (request) => {
     if (!canTransition(currentStatus as BookingStatus, 'driver_arrived', 'driver')) {
       throw failedPrecondition(`The trip state machine does not allow pickup arrival from "${currentStatus}".`);
     }
-    changed = true;
     tx.update(bookingRefDoc, {
       status: 'driver_arrived',
       arrivalConfirmedAtMs,
-      arrivalConfirmedManually: false,
+      arrivalConfirmedManually: input.source === 'driver_tap',
+      arrivalSource: input.source,
       waitingStartedAtMs,
       stateVersion: Number(fresh.get('stateVersion') ?? 0) + 1,
       updatedAtMs: serverTimestamp(),
     });
+    const eventId = 'ev-driver_arrived';
+    tx.set(db().doc(tripEventPath(input.bookingId, eventId)), {
+      id: eventId, bookingId: input.bookingId, type: 'driver_arrived', atMs: serverTimestamp(),
+      actor: { uid: caller.uid, role: 'driver' }, location: null, geofenceKind: null,
+      fromStatus: currentStatus, toStatus: 'driver_arrived',
+      payload: { source: input.source, distanceMeters: Math.round(distanceMeters), accuracyMeters, arrivalConfirmedAtMs, waitingStartedAtMs },
+    });
+    return true;
   });
   if (!changed) {
     const fresh = await bookingRefDoc.get();
@@ -1000,18 +1031,13 @@ export const confirmArrival = onCall(CALLABLE_OPTIONS, async (request) => {
       waitingStartedAtMs: epochMs(fresh.get('waitingStartedAtMs')),
     };
   }
-  await Promise.all([
-    rtdb().ref(`activeBookings/${input.bookingId}`).update({ status: 'driver_arrived', updatedAtMs: arrivalConfirmedAtMs }),
-    writeEvent({
-      bookingId: input.bookingId,
-      type: 'driver_arrived',
-      actorUid: caller.uid,
-      actorRole: 'driver',
-      fromStatus: booking.status as BookingStatus,
-      toStatus: 'driver_arrived',
-      payload: { distanceMeters: Math.round(distanceMeters), accuracyMeters, arrivalConfirmedAtMs, waitingStartedAtMs },
-    }),
-  ]);
+  // The arrival and audit event are already committed. A temporary Realtime
+  // Database failure must not report the arrival as rejected.
+  try {
+    await rtdb().ref(`activeBookings/${input.bookingId}`).update({ status: 'driver_arrived', updatedAtMs: arrivalConfirmedAtMs });
+  } catch (error) {
+    console.warn(JSON.stringify({ level: 'warn', fn: 'confirmArrival', outcome: 'presence_sync_failed', bookingId: input.bookingId, code: (error as { code?: unknown })?.code ?? 'unknown' }));
+  }
   log({ fn: 'confirmArrival', outcome: 'arrived', actorUid: caller.uid, bookingId: input.bookingId, distanceMeters: Math.round(distanceMeters) });
   return { bookingId: input.bookingId, status: 'driver_arrived' as const, arrivalConfirmedAtMs, waitingStartedAtMs };
-});
+}

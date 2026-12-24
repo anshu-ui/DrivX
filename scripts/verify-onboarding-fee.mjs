@@ -23,7 +23,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 require('firebase-admin/app').initializeApp({ projectId: process.env.GCLOUD_PROJECT });
 const { db } = require(path.join(root, 'functions/lib/lib/admin.js'));
 const { ensureOnboardingDue } = require(path.join(root, 'functions/lib/lib/dues.js'));
-const { prepareOnboardingFeeForReset } = require(path.join(root, 'functions/lib/lib/onboardingFeeReset.js'));
+const { prepareOnboardingFeeForReset, clearUnpaidOnboardingFeeForReset } = require(path.join(root, 'functions/lib/lib/onboardingFeeReset.js'));
+const { searchAdminDriversForCaller } = require(path.join(root, 'functions/lib/functions/adminDriverSearch.js'));
 const { createPaymentOrder } = require(path.join(root, 'functions/lib/functions/payments.js'));
 const { driverDuePath } = require('@drivx/domain');
 
@@ -114,6 +115,53 @@ try {
   const next = await createPaymentOrder.run(request);
   assert.notEqual(next.orderId, first.orderId);
   assert.equal(next.amountPaise, 106200);
+
+  const cleared = await seed('reset-unpaid');
+  assert.equal(await clearUnpaidOnboardingFeeForReset('reset-unpaid', 'admin-test', 'Test reset reason'), 'unpaid_cleared');
+  assert.equal((await cleared.get()).exists, false);
+  await ensureOnboardingDue('reset-unpaid');
+  assert.equal((await cleared.get()).get('totalPaise'), 106200);
+  assert.equal(await clearUnpaidOnboardingFeeForReset('missing-fee', 'admin-test', 'Test reset reason'), 'no_fee');
+  assert.equal((await db().doc(driverDuePath('missing-fee', 'onboarding_fee')).get()).exists, false);
+
+  const activeReset = await seed('reset-active', { providerOrderId: 'reset-active-order', providerOrderStatus: 'ACTIVE' });
+  orders.set('reset-active-order', { status: 'ACTIVE' });
+  assert.equal(await clearUnpaidOnboardingFeeForReset('reset-active', 'admin-test', 'Test reset reason'), 'unpaid_cleared');
+  assert.equal((await activeReset.get()).exists, false);
+  assert.equal((await db().doc('driverPaymentOrderHistory/reset-active-order').get()).get('finalStatus'), 'TERMINATED');
+
+  const paidReset = await seed('reset-paid', { providerOrderId: 'reset-paid-order', providerOrderStatus: 'ACTIVE' });
+  orders.set('reset-paid-order', { status: 'PAID' });
+  assert.equal(await clearUnpaidOnboardingFeeForReset('reset-paid', 'admin-test', 'Test reset reason'), 'paid_preserved');
+  assert.equal((await paidReset.get()).get('status'), 'paid');
+  const pendingReset = await seed('reset-pending', { providerOrderId: 'reset-pending-order', providerOrderStatus: 'ACTIVE' });
+  orders.set('reset-pending-order', { status: 'ACTIVE', next: 'TERMINATION_REQUESTED' });
+  await assert.rejects(() => clearUnpaidOnboardingFeeForReset('reset-pending', 'admin-test', 'Test reset reason'));
+  assert.equal((await pendingReset.get()).get('providerOrderId'), 'reset-pending-order');
+
+  await db().doc('driverProfiles/search-target').set({ fullName: 'Search Test Driver', phoneE164: '+919876543210', driverId: 'DX-SEARCH' });
+  const admin = { uid: 'admin-test', claims: { admin: true } };
+  const byPhone = await searchAdminDriversForCaller(admin, { query: '98765 43210' });
+  assert.equal(byPhone.items[0].uid, 'search-target');
+  const byName = await searchAdminDriversForCaller(admin, { query: 'search test driver' });
+  assert.equal(byName.items[0].uid, 'search-target');
+  const byId = await searchAdminDriversForCaller(admin, { query: 'dx-search' });
+  assert.equal(byId.items[0].uid, 'search-target');
+  await assert.rejects(() => searchAdminDriversForCaller({ uid: 'driver', claims: { admin: false } }, { query: 'Search' }));
+  const batch = db().batch();
+  for (let i = 0; i < 205; i++) {
+    batch.set(db().doc(`driverProfiles/paged-${String(i).padStart(3, '0')}`), {
+      fullName: i >= 150 ? 'Pagination Test' : 'Other Driver',
+    });
+  }
+  await batch.commit();
+  const firstPage = await searchAdminDriversForCaller(admin, { query: 'pagination test' });
+  assert.equal(firstPage.items.length, 50);
+  assert.ok(firstPage.nextCursor);
+  const lastPage = await searchAdminDriversForCaller(admin, { query: 'pagination test', cursor: firstPage.nextCursor });
+  assert.equal(lastPage.items.length, 5);
+  assert.equal(lastPage.nextCursor, null);
+  assert.equal(new Set([...firstPage.items, ...lastPage.items].map((row) => row.uid)).size, 55);
   console.log('Onboarding fee reset checks passed.');
 } finally {
   globalThis.fetch = originalFetch;

@@ -544,6 +544,18 @@ describe('driver dues', () => {
     await expectDenied(unpaid(ctxFor(env, CUSTOMER_ONE, 'customer')));
     await expectDenied(unpaid(env.unauthenticatedContext()));
   });
+
+  it('limits the onboarding fee collection-group list to staff', async () => {
+    const fees = (ctx: RulesTestContext) => getDocs(
+      query(collectionGroup(ctx.firestore(), 'dues'), where('kind', '==', 'onboarding_fee')),
+    );
+    const rows = await expectAllowed(fees(ctxFor(env, ADMIN_UID, 'admin')));
+    expect(rows.docs.map((row) => row.ref.path)).toContain(`driverProfiles/${DRIVER_ONE}/dues/onboarding_fee`);
+    await expectAllowed(fees(ctxFor(env, OPS_UID, 'ops')));
+    await expectDenied(fees(ctxFor(env, DRIVER_TWO, 'driver')));
+    await expectDenied(fees(ctxFor(env, CUSTOMER_ONE, 'customer')));
+    await expectDenied(fees(env.unauthenticatedContext()));
+  });
 });
 
 describe('catalogue and pricing', () => {

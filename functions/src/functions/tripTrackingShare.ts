@@ -6,6 +6,7 @@ import { PUBLIC_ORIGIN } from '../lib/config';
 import { failedPrecondition, notFound, parseInput, permissionDenied } from '../lib/errors';
 import { holdsRole } from '@drivx/domain';
 import type { Caller } from '../lib/guards';
+import { refreshTripTracking } from '../lib/tripTracking';
 
 const createSchema = z.object({ bookingId: z.string().min(8).max(64) });
 const tokenSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{40,64}$/) });
@@ -36,8 +37,15 @@ export async function createTripTrackingShareForCaller(caller: Caller, raw: unkn
   const isDriver = holdsRole(caller.claims, 'driver') && booking.assignedDriverUid === caller.uid;
   if (!isCustomer && !isDriver) throw permissionDenied('Only the customer or assigned driver can share this trip.');
   if (!RUNNING.has(String(booking.status ?? ''))) throw failedPrecondition('Live sharing becomes available after the trip starts.');
-  const authorization = await rtdb().ref(`authz/${bookingId}/trackingEnabled`).get();
-  if (authorization.val() !== true) throw failedPrecondition('Live location sharing is not active for this trip.');
+  const driverUid = typeof booking.assignedDriverUid === 'string' ? booking.assignedDriverUid : null;
+  if (!driverUid) throw failedPrecondition('This active trip has no assigned driver to share.');
+  await refreshTripTracking({
+    bookingId,
+    driverUid,
+    customerUid: typeof booking.customerUid === 'string' ? booking.customerUid : null,
+    status: String(booking.status),
+    routeGeometryRef: typeof booking.routeGeometryRef === 'string' ? booking.routeGeometryRef : null,
+  });
 
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();

@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Button, Card, Field, Screen, ScreenHeader, Text, useTheme } from '@drivx/ui';
 import { emailSchema, signUpProfileInputSchema } from '@drivx/domain';
 import { useSession } from '../features/auth/AuthProvider';
+import { AccountDeletionSection } from '../components/AccountDeletionSection';
 
 /**
  * First-run profile step. The document a user creates here is the one the
@@ -88,6 +89,7 @@ export default function CreateProfile() {
             </Text>
           ) : null}
         </Card>
+        <AccountDeletionSection />
       </View>
     </Screen>
   );

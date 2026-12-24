@@ -41,9 +41,10 @@ export {
 } from './functions/whatsappBookingAssignment';
 export { resolvePlace, reverseGeocode, searchPlaces } from './functions/places';
 export { rateTrip } from './functions/ratings';
-export { remindDriverBeforePickup, sweepExpiredDriverOffers, sweepStaleDispatchPins, sweepStaleLocationData } from './functions/scheduled';
+export { finalizeDriverDailySettlements, remindDriverBeforePickup, sweepExpiredDriverOffers, sweepStaleDispatchPins, sweepStaleLocationData } from './functions/scheduled';
 export { setRole } from './functions/roles';
 export { chargeCommissionOnCompletion, chargeCommissionOnImportedTrip } from './functions/tripCommission';
+export { approveSpeedSafetyPenalty, listSpeedSafetyIncidents } from './functions/speedSafety';
 export { sendTripInvoicesOnCompletion, sendTripInvoicesOnImportedTrip, retryWhatsAppTripInvoiceDeliveriesOnSchedule } from './functions/tripInvoices';
 export { claimDriverReferralCode, claimReferralCode, getRewards, manageRewardsAdmin, requestDriverRewardPayout, settleRewardsOnTripCompletion } from './functions/rewards';
 export {
