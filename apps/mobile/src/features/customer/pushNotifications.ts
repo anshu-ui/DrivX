@@ -21,6 +21,7 @@ import { firebase } from '../../lib/firebase';
 import type { AppSurface } from '../../lib/appSurface';
 import { trackAppHealthEvent } from '../../lib/analytics';
 import { matchesPushRecipient, presentPushUnlessInboxShows } from './notificationPresentation';
+import { notificationRouteForSurface } from '../notificationRoutes';
 
 type NotificationSurface = Exclude<AppSurface, null>;
 const ANDROID_TRIP_CHANNEL_ID = 'drivx_trip_alerts';
@@ -47,10 +48,8 @@ function openNotificationRoute(
   const requestId = request.identifier;
   if (requestId && requestId === lastOpenedNotificationId) return;
   lastOpenedNotificationId = requestId || null;
-  const route = request.content.data?.route;
-  if (typeof route === 'string' && route.startsWith('/') && !route.startsWith('//')) {
-    router.push(route as Href);
-  }
+  const route = notificationRouteForSurface(request.content.data?.route, surface);
+  if (route) router.push(route as Href);
   void clearLastNotificationResponseAsync().catch(() => undefined);
 }
 
@@ -213,7 +212,7 @@ export function usePushRegistrationSync(user: User | null, surface: Notification
             try {
               const notification = new Notification(title, { body, icon: '/favicon.ico', data: message.data });
               notification.onclick = () => {
-                const route = typeof message.data?.route === 'string' ? message.data.route : '/';
+                const route = notificationRouteForSurface(message.data?.route, surface) ?? '/';
                 const base = `/${surface}`;
                 const targetPath = route === '/' ? `${base}/` : route.startsWith(`${base}/`) ? route : `${base}${route.startsWith('/') ? route : `/${route}`}`;
                 window.location.assign(new URL(targetPath, window.location.origin).href);

@@ -12,6 +12,8 @@ import {
 } from '@drivx/domain';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
+import { isDueCollectible, todayIndia } from './duePolicy';
+export { indiaDailySettlementCutoffReached, isDueCollectible } from './duePolicy';
 
 /**
  * Whether this driver may work, read live from their own profile.
@@ -221,30 +223,11 @@ export function useDriverDues(): DriverDues {
   };
 }
 
-function todayIndia(nowMs: number = Date.now()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nowMs));
-}
-
-export function indiaDailySettlementCutoffReached(nowMs: number = Date.now()): boolean {
-  const hour = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs)));
-  return hour >= 22;
-}
-
-/** Today’s trip items accrue until 10 PM IST, then block new work. */
-export function isDueCollectible(row: DriverDueRow, nowMs: number = Date.now()): boolean {
-  if (row.status !== 'unpaid' || row.dailySettlementDueId) return false;
-  if (row.kind === 'commission' || row.kind === 'speed_penalty' || row.kind === 'late_arrival_penalty' || row.kind === 'daily_settlement') {
-    if (row.settlementDay && row.settlementDay > todayIndia(nowMs)) return false;
-    return indiaDailySettlementCutoffReached(nowMs);
-  }
-  return true;
-}
-
 /** The sentences a driver reads about their own bill, in their numbers. */
 export function describeOutstandingFee(dues: DriverDues): string {
   if (dues.unreadable) return 'Your dues could not be read just now. Pull to try again.';
   if (dues.outstandingPaise === 0) return 'Nothing is owed on your account.';
-  const unpaid = dues.rows.filter(isDueCollectible);
+  const unpaid = dues.rows.filter((row) => isDueCollectible(row));
   const dailySettlements = unpaid.filter((row) => row.kind === 'daily_settlement').length;
   const commissions = unpaid.filter((row) => row.kind === 'commission').length;
   const penalties = unpaid.filter((row) => row.kind === 'late_arrival_penalty' || row.kind === 'speed_penalty').length;

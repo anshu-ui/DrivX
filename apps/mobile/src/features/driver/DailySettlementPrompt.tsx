@@ -51,17 +51,17 @@ export function DailySettlementPrompt() {
     >
       <View style={{ flex: 1, justifyContent: 'center', padding: theme.spacing.lg, backgroundColor: 'rgba(10, 15, 28, 0.66)' }}>
         <Card style={{ gap: theme.spacing.md }}>
-          <Text variant="overline" tone="primary">10 PM IST · DAILY CLOSE</Text>
-          <Text variant="heading" tone="brand">DrivX payment due</Text>
+          <Text variant="overline" tone="primary">10 PM IST · DAILY SETTLEMENT</Text>
+          <Text variant="heading" tone="brand">Aaj ka DrivX payment</Text>
           <Text variant="body" tone="muted">
-          Your unpaid trip commissions and approved penalties add up to:
+          Aaj ke unpaid trip commission aur approved penalty ka total:
           </Text>
           <Text variant="fare" tone="brand">{formatINR(dues.todayAccruedPaise)}</Text>
           <Text variant="caption" tone="muted">
-            Pay through Cashfree to receive new bookings again. The amount clears only after Cashfree confirms it.
+            Cashfree payment confirm hone tak nayi booking nahi milegi. Payment ke baad Duty chalu kar sakte hain.
           </Text>
           <Button
-            label={paying ? 'Preparing Cashfree…' : `Pay combined balance · ${formatINR(dues.todayAccruedPaise)}`}
+            label={paying ? 'Cashfree khul raha hai…' : `Aaj ka settlement pay karein · ${formatINR(dues.todayAccruedPaise)}`}
             appearance="primary"
             hoverEffect
             onPress={() => void payToday()}

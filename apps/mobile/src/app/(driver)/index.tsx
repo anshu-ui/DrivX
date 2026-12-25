@@ -4,9 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useIsFocused } from 'expo-router';
 import { Button, Card, Screen, ScreenHeader, StateView, StatusPill, Text, useReducedMotion, useTheme } from '@drivx/ui';
 import { DUTY_TERMS, DRIVER_SPEED_SAFETY_POLICY, formatINR } from '@drivx/domain';
-import { useSession } from '../../features/auth/AuthProvider';
 import {
-  ACCESS_COPY,
   describeOutstandingFee,
   indiaDailySettlementCutoffReached,
   isDueCollectible,
@@ -16,7 +14,6 @@ import {
 } from '../../features/driver/profile';
 import { useDriverTrip } from '../../features/driver/trip-control';
 import { useDrivenTrips } from '../../features/driver/trips';
-import { useDriverDocuments } from '../../features/driver/documents';
 import { money, statusLabel } from '../../features/customer/labels';
 import { payDriverDue } from '../../features/driver/payments';
 import { RequireApproval } from '../../components/RequireApproval';
@@ -49,18 +46,15 @@ export default function DriverHome() {
   const compactStats = width < 460 || fontScale > 1.25;
   const [entrance] = useState(() => new Animated.Value(0));
   const [livePulse] = useState(() => new Animated.Value(0.45));
-  const { user } = useSession();
   const access = useDriverAccess();
   const { profile } = useDriverProfile();
   const dues = useDriverDues();
-  const documents = useDriverDocuments();
   const trips = useDrivenTrips();
   const trip = useDriverTrip();
   const offers = useDriverOffers();
   const acceptTerms = useAcceptDutyTerms();
   const availabilityMutation = useSetDriverAvailability();
   const respond = useRespondToDriverOffer();
-  const status = ACCESS_COPY[access.status] ?? ACCESS_COPY.unknown!;
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
@@ -88,7 +82,7 @@ export default function DriverHome() {
     loop.start();
     return () => loop.stop();
   }, [livePulse, online, focused, reducedMotion]);
-  const oldestUnpaid = dues.rows.find(isDueCollectible) ?? null;
+  const oldestUnpaid = dues.rows.find((row) => isDueCollectible(row)) ?? null;
 
   const rows = trips.data ?? [];
   const priced = rows.filter((row) => row.split !== null);
@@ -142,30 +136,72 @@ export default function DriverHome() {
           </View>
         </View>
 
-        <MobileWelcomeHero
-          name={profile?.fullName}
-          fallback="Captain"
-          role="driver"
-        />
+        <MobileWelcomeHero name={profile?.fullName} fallback="Captain" role="driver" />
 
         <Card style={{ gap: theme.spacing.sm }}>
-          <View style={{ gap: theme.spacing.xxs }}>
-            <Text variant="subheading" tone="brand">Today’s workday</Text>
-            <Text variant="caption" tone="muted">A quick check before you take your next booking.</Text>
-          </View>
-          {[
-            { label: 'Account', value: status.label, tone: status.tone === 'success' ? 'success' : status.tone === 'danger' ? 'danger' : 'warning' },
-            { label: 'Documents', value: documents.isPending ? 'Checking…' : `${documents.data?.filter((row) => row.hasFile).length ?? 0}/${documents.data?.length ?? 3} uploaded`, tone: documents.isError ? 'danger' : 'neutral' },
-            { label: 'Dues', value: dues.loading || dues.unreadable ? 'Checking balance…' : dues.outstandingPaise > 0 ? `${formatINR(dues.outstandingPaise)} to clear` : dues.todayAccruedPaise > 0 ? `${formatINR(dues.todayAccruedPaise)} running` : 'All clear', tone: dues.unreadable ? 'danger' : dues.outstandingPaise > 0 ? 'warning' : dues.todayAccruedPaise > 0 ? 'info' : 'success' },
-            { label: 'Duty', value: online ? 'Online · ready for offers' : 'Offline · turn on when ready', tone: online ? 'success' : 'neutral' },
-            { label: 'Next trip', value: trip.data ? `${trip.data.reference}${trip.data.scheduledForMs ? ` · ${new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' }).format(trip.data.scheduledForMs)}` : ''}` : (offers.data?.length ?? 0) > 0 ? `${offers.data!.length} new offer${offers.data!.length === 1 ? '' : 's'} to review` : 'No trip assigned yet', tone: 'neutral' },
-          ].map((item) => (
-            <View key={item.label} style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md, borderTopWidth: theme.borderWidth.hairline, borderTopColor: theme.colors.border, paddingTop: theme.spacing.xs }}>
-              <Text variant="caption" tone="muted">{item.label}</Text>
-              <Text variant="caption" tone="default" style={{ flex: 1, textAlign: 'right' }}>{item.value}</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: theme.spacing.md }}>
+            <View style={{ flex: 1, minWidth: 0, gap: theme.spacing.xxs }}>
+              <Text variant="subheading" tone="brand">Booking availability</Text>
+              <Text variant="caption" tone="muted">
+                {trip.data
+                  ? 'Aapki trip chal rahi hai. Trip khatam hone par duty pehle wali setting par laut aayegi.'
+                  : online
+                    ? 'Duty chalu hai, nayi booking aa sakti hai. Kaam khatam ho to duty band karein.'
+                    : 'Booking paane ke liye duty chalu karein. Kaam khatam ho to duty band kar dein.'}
+              </Text>
             </View>
-          ))}
-          {trip.data?.scheduledForMs && trip.data.status === 'assigned' ? <Text variant="caption" tone="warning">Pickup reminder will arrive about 30 minutes before your scheduled trip.</Text> : null}
+            <StatusPill
+              label={trip.data ? 'Trip par' : online ? 'Duty chalu' : 'Duty band'}
+              tone={trip.data ? 'info' : online ? 'success' : 'neutral'}
+            />
+          </View>
+          {online && !trip.data ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, borderRadius: theme.radius.md, backgroundColor: theme.colors.primarySoft, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs }}>
+              <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: theme.colors.primaryInk, opacity: livePulse, transform: [{ scale: livePulse.interpolate({ inputRange: [0.45, 1], outputRange: [0.85, 1.25] }) }] }} />
+              <Text variant="caption" tone="default" style={{ color: theme.colors.primaryInk }}>
+                {offers.data?.length ? `${offers.data.length} trip offer${offers.data.length === 1 ? '' : 's'} waiting` : 'Waiting for a trip request'}
+              </Text>
+            </View>
+          ) : null}
+          {!dutyTermsAccepted ? (
+            <>
+              <Text variant="label" tone="default">Before you start</Text>
+              {DUTY_TERMS.lines.map((line, index) => <Text key={index} variant="caption" tone="muted">{index + 1}. {line}</Text>)}
+            </>
+          ) : null}
+          <Button
+            label={trip.data
+              ? 'Trip chal rahi hai'
+              : !dutyTermsAccepted
+                ? dues.outstandingPaise > 0
+                  ? 'Niyam maanein aur bakaya dekhein'
+                  : 'Niyam maanein aur Duty chalu karein'
+                : online
+                  ? 'Duty band karein'
+                  : dues.outstandingPaise > 0
+                    ? 'Pehle bakaya chukayein'
+                    : 'Duty chalu karein'}
+            onPress={() => {
+              setDispatchError(null);
+              void (async () => {
+                if (!dutyTermsAccepted) await acceptTerms.mutateAsync();
+                if (!online && dues.outstandingPaise > 0) {
+                  router.push('/(driver)/dues');
+                  return;
+                }
+                await availabilityMutation.mutateAsync(online ? 'offline' : 'online');
+              })().catch((error) => setDispatchError(driverDispatchError(error)));
+            }}
+            loading={acceptTerms.isPending || availabilityMutation.isPending}
+            disabled={
+              access.status !== 'approved' || dues.loading || dues.unreadable || Boolean(trip.data)
+            }
+            fullWidth
+          />
+          {!online && dues.outstandingPaise > 0 ? (
+            <Text variant="caption" tone="warning">DrivX ka bakaya hai. Nayi booking lene se pehle balance mein jaakar payment karein.</Text>
+          ) : null}
+          {dispatchError ? <Text variant="caption" tone="danger" accessibilityRole="alert">{dispatchError}</Text> : null}
         </Card>
 
         <Card tone={dues.todayAccruedPaise > 0 ? 'brand' : 'flat'} style={{ gap: theme.spacing.sm }}>
@@ -174,8 +210,8 @@ export default function DriverHome() {
               <Text variant="subheading" tone={dues.todayAccruedPaise > 0 ? 'onBrand' : 'default'}>DrivX balance</Text>
               <Text variant="caption" tone={dues.todayAccruedPaise > 0 ? 'onBrand' : 'muted'}>
                 {indiaDailySettlementCutoffReached()
-                  ? 'End-of-day settlement is due. New bookings pause until payment is confirmed.'
-                  : 'Unpaid trip commission stays here as you work. Pay a trip now or settle the combined balance by 10 PM IST.'}
+                  ? '10 PM ka settlement due hai. Payment confirm hone tak nayi booking nahi milegi.'
+                  : 'Har trip ka commission yahan judta hai. Trip-wise pay karein ya aaj ka total 10 PM IST tak chukayein.'}
               </Text>
             </View>
             <Text variant="heading" tone={dues.todayAccruedPaise > 0 ? 'onBrand' : 'brand'}>
@@ -186,25 +222,17 @@ export default function DriverHome() {
             label="View balance and payment options"
             appearance={dues.todayAccruedPaise > 0 ? 'secondary' : 'ghost'}
             size="sm"
-            onPress={() => router.push('/(driver)/documents')}
+            onPress={() => router.push('/(driver)/dues')}
             fullWidth
           />
         </Card>
 
         <Card style={{ gap: theme.spacing.md }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: theme.spacing.md }}>
-            <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 100, gap: theme.spacing.xxs }}>
-              <Text variant="overline" tone="primary">DRIVX CAPTAIN · DASHBOARD</Text>
-              <Text variant="heading" tone="brand">{profile?.fullName ?? status.label}</Text>
-              <Text variant="caption" tone="muted">{profile?.driverId ? `Driver ID ${profile.driverId}` : user?.phoneNumber ?? 'Phone number unavailable'}</Text>
-            </View>
-            <StatusPill label={status.label} tone={status.tone} />
-          </View>
+          <Text variant="subheading" tone="brand">Your recent activity</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
             {([
               { icon: 'star', label: 'Rating', value: profile?.ratingCount ? `${profile.ratingAverage.toFixed(2)} ★` : '—', detail: profile?.ratingCount ? `${profile.ratingCount} reviews` : 'No reviews yet' },
-              { icon: 'car-sport-outline', label: 'Completed trips', value: profile?.lifetimeTrips ?? 0, detail: 'Since joining DrivX' },
-              { icon: 'wallet-outline', label: 'Commission rate', value: priced[0] ? `${Math.round(priced[0].split!.rate * 100)}%` : '—', detail: priced.length ? 'Latest completed trip' : 'Shown after first trip' },
+              { icon: 'car-sport-outline', label: 'Completed trips', value: trips.isPending || trips.isError ? '—' : rows.length, detail: trips.isPending ? 'Loading trip records' : trips.isError ? 'Could not read trips' : rows.length >= 25 ? 'Latest 25 records' : 'Recorded trip records' },
             ] as const).map((item) => (
               <View key={item.label} style={{ flexGrow: 1, flexShrink: 1, flexBasis: compactStats ? '44%' : 0, minWidth: 0, minHeight: 106, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, padding: theme.spacing.sm, gap: 4 }}>
                 <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: theme.colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
@@ -217,84 +245,6 @@ export default function DriverHome() {
             ))}
           </View>
         </Card>
-
-        <Card style={{ gap: theme.spacing.sm }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md }}>
-            <View style={{ flex: 1, gap: theme.spacing.xxs }}>
-              <Text variant="subheading" tone="default">Your duty status</Text>
-              <Text variant="caption" tone="muted">Go online when you’re ready to receive a trip offer.</Text>
-            </View>
-            <StatusPill
-              label={profile?.availabilityState?.replace(/_/g, ' ') ?? 'offline'}
-              tone={online ? 'success' : profile?.availabilityState === 'on_assignment' ? 'info' : 'neutral'}
-            />
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, borderRadius: theme.radius.md, backgroundColor: online ? theme.colors.primarySoft : theme.colors.surfaceMuted, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs }}>
-            <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: online ? theme.colors.primaryInk : '#94A3B8', opacity: online ? livePulse : 1, transform: [{ scale: online ? livePulse.interpolate({ inputRange: [0.45, 1], outputRange: [0.85, 1.25] }) : 1 }] }} />
-            <Text variant="caption" tone={online ? 'default' : 'muted'} style={online ? { color: theme.colors.primaryInk } : undefined}>
-              {online ? `${offers.data?.length ?? 0} trip offers · live refresh` : 'Offers appear here when you go online'}
-            </Text>
-          </View>
-        </Card>
-
-        {!dutyTermsAccepted ? (
-          <Card style={{ gap: theme.spacing.sm }}>
-            <Text variant="subheading" tone="brand">{DUTY_TERMS.title}</Text>
-            {DUTY_TERMS.lines.map((line, index) => (
-              <Text key={index} variant="caption" tone="muted">{index + 1}. {line}</Text>
-            ))}
-            <Button
-              label="I have read and agree · Go online"
-              onPress={() => {
-                setDispatchError(null);
-                void (async () => {
-                  await acceptTerms.mutateAsync();
-                  if (dues.outstandingPaise > 0) {
-                    setDispatchError('Your duty terms are saved. Clear the outstanding balance before going online.');
-                    return;
-                  }
-                  await availabilityMutation.mutateAsync('online');
-                })().catch((error) => setDispatchError(driverDispatchError(error)));
-              }}
-              loading={acceptTerms.isPending || availabilityMutation.isPending}
-              disabled={dues.loading || dues.unreadable || Boolean(trip.data)}
-              fullWidth
-            />
-            {dues.outstandingPaise > 0 ? (
-              <Text variant="caption" tone="danger">Clear your outstanding balance before going online. Your agreement will remain saved once submitted.</Text>
-            ) : null}
-          </Card>
-        ) : (
-          <Card style={{ gap: theme.spacing.sm }}>
-            <Text variant="subheading" tone="brand">Duty</Text>
-            <Text variant="caption" tone="muted">
-              Booking offers are sent to every eligible online driver, regardless of distance or work zone. Your live location is shared with the customer only after you accept a booking.
-            </Text>
-            <Text variant="caption" tone="muted">
-              Start the trip by verifying the customer’s OTP at the scheduled pickup time. If you start after the Admin-set grace period, the configured late-start penalty is added to your dues after the trip is completed. Admin can change the amount or set it to ₹0 to turn it off.
-            </Text>
-            <Button
-              label={online ? 'Go offline' : 'Go online and receive trip offers'}
-              onPress={() => {
-                setDispatchError(null);
-                void availabilityMutation
-                  .mutateAsync(online ? 'offline' : 'online')
-                  .catch((error) => setDispatchError(driverDispatchError(error)));
-              }}
-              loading={availabilityMutation.isPending}
-              disabled={
-                access.status !== 'approved' || dues.loading || dues.unreadable || (!online && dues.outstandingPaise > 0) || Boolean(trip.data)
-              }
-              fullWidth
-            />
-            {trip.data ? (
-              <Text variant="caption" tone="faint">Finish your current trip before changing availability.</Text>
-            ) : null}
-            {dispatchError ? (
-              <Text variant="caption" tone="danger" accessibilityRole="alert">{dispatchError}</Text>
-            ) : null}
-          </Card>
-        )}
 
         {dutyTermsAccepted && offers.data?.map((offer) => (
           <Card key={offer.id} style={{ gap: theme.spacing.sm }}>
@@ -418,7 +368,7 @@ export default function DriverHome() {
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.lg }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text variant="caption" tone="muted">
-                Kept from completed trips
+                Take-home from recent trips
               </Text>
               <Text variant="fare" tone="brand">
                 {trips.isPending || trips.isError ? '—' : formatINR(keptPaise)}
@@ -429,40 +379,13 @@ export default function DriverHome() {
                   : trips.isError
                     ? 'Your trips could not be read just now.'
                     : rows.length === 0
-                      ? 'No trip has been closed on your account yet.'
-                      : `${priced.length} trip${priced.length === 1 ? '' : 's'} closed after the commission${
-                          unpriced > 0 ? `, ${unpriced} closed without a fare recorded` : ''
-                        }.`}
-              </Text>
-            </View>
-            <View style={{ alignItems: 'flex-end', gap: theme.spacing.xxs }}>
-              <Text variant="caption" tone="muted">
-                To clear
-              </Text>
-              <Text variant="subheading" tone="brand">
-                {dues.loading || dues.unreadable ? '—' : formatINR(dues.outstandingPaise)}
+                        ? 'No completed trip has been recorded yet.'
+                        : `${priced.length} priced trip${priced.length === 1 ? '' : 's'} in the latest ${rows.length} completed record${rows.length === 1 ? '' : 's'}; amount is after DrivX commission and related tax.${
+                            unpriced > 0 ? ` ${unpriced} trip${unpriced === 1 ? '' : 's'} has no recorded fare yet.` : ''
+                          } Open Earnings for each trip’s breakdown.`}
               </Text>
             </View>
           </View>
-          <Text variant="caption" tone="muted">
-            {priced.length === 0
-              ? 'DrivX keeps a share of every trip you close, plus tax on that share. The office sets the rate; each trip in Earnings shows the one it billed you at.'
-              : `DrivX kept ${Math.round(priced[0]!.split!.rate * 100)}% of your last trip, plus ${Math.round(
-                  priced[0]!.split!.gstRate * 100,
-                )}% tax on that share. Earnings lists the same figure on every trip.`}
-          </Text>
-          {priced[0] ? (
-            <View accessibilityLabel={`Latest trip split: DrivX commission ${Math.round(priced[0].split!.rate * 100)} percent; you kept ${formatINR(priced[0].split!.netPaise)}`}>
-              <View style={{ height: 8, overflow: 'hidden', borderRadius: 999, flexDirection: 'row', backgroundColor: theme.colors.surfaceMuted }}>
-                <View style={{ width: `${Math.max(0, Math.min(100, priced[0].split!.rate * 100))}%`, backgroundColor: theme.colors.primary }} />
-                <View style={{ flex: 1, backgroundColor: theme.colors.border }} />
-              </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: theme.spacing.xs }}>
-                <Text variant="caption" tone="muted">DrivX · {Math.round(priced[0].split!.rate * 100)}% + applicable tax</Text>
-                <Text variant="caption" tone="muted">Your net · {formatINR(priced[0].split!.netPaise)}</Text>
-              </View>
-            </View>
-          ) : null}
           <Button
             label="See the breakdown per trip"
             onPress={() => router.push('/(driver)/earnings')}

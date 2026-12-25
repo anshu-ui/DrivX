@@ -29,6 +29,7 @@ import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
 import { safeHeadingDegrees, safeSpeedMps } from '../../lib/locationTelemetry';
 import { trackAppHealthEvent } from '../../lib/analytics';
+import { getFreshBrowserPosition } from './freshBrowserPosition';
 import { syncDriverLocationTask } from './locationTask';
 
 const DRIVX_SPEED_CAP_MPS = 100 / 3.6;
@@ -204,7 +205,13 @@ export function useSetDriverAvailability() {
       if (permission.status !== 'granted') {
         throw new Error('Location permission is required to go online and receive nearby trips.');
       }
-      const fix = await getCurrentPositionAsync({ accuracy: Accuracy.High });
+      // expo-location's web adapter defaults to maximumAge: Infinity, which
+      // can return a cached fix older than the server's 30 second safety limit.
+      // Bypass that default for this explicit online action and request a fresh
+      // high-accuracy browser position.
+      const fix = Platform.OS === 'web'
+        ? await getFreshBrowserPosition(navigator.geolocation)
+        : await getCurrentPositionAsync({ accuracy: Accuracy.High });
       if (fix.coords.accuracy !== null && fix.coords.accuracy > 100) {
         throw new Error('GPS accuracy is too low. Move to an open area and try again.');
       }

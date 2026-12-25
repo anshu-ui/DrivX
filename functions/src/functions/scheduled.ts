@@ -1,8 +1,8 @@
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { db, rtdb } from '../lib/admin';
+import { db, rtdb, writeAuditLog } from '../lib/admin';
 import { REGION } from '../lib/config';
-import { DISPATCH_LOCATION_MAX_AGE_MS, RTDB_RETENTION } from '@drivx/domain';
-import { offerTrip } from '../lib/dispatch';
+import { COLLECTIONS, DISPATCH_LOCATION_MAX_AGE_MS, RTDB_PATHS, RTDB_RETENTION } from '@drivx/domain';
+import { offerTrip, workFactsFor } from '../lib/dispatch';
 import { deliverInbox } from '../lib/notify';
 import { indiaSettlementDay, createDailySettlement } from '../lib/dues';
 import { SUBCOLLECTIONS } from '@drivx/domain';
@@ -212,7 +212,41 @@ export const finalizeDriverDailySettlements = onSchedule(
     }
     const tasks = [...driverDays].flatMap(([driverUid, days]) => [...days].map((day) => ({ driverUid, day })));
     for (let index = 0; index < tasks.length; index += 10) {
-      await Promise.all(tasks.slice(index, index + 10).map(({ driverUid, day }) => createDailySettlement(driverUid, day)));
+      await Promise.all(tasks.slice(index, index + 10).map(async ({ driverUid, day }) => {
+        await createDailySettlement(driverUid, day);
+        if (day !== settlementDay) return;
+
+        const profileRef = db().collection(COLLECTIONS.driverProfiles).doc(driverUid);
+        const [profile, work] = await Promise.all([profileRef.get(), workFactsFor(driverUid)]);
+        if (!profile.exists || profile.get('availabilityState') !== 'online' || work.outstandingPaise <= 0) return;
+
+        const now = Date.now();
+        const zoneId = typeof profile.get('zoneId') === 'string' ? String(profile.get('zoneId')) : null;
+        await Promise.all([
+          profileRef.update({ availabilityState: 'offline', availabilitySinceMs: null, updatedAtMs: now }),
+          ...(zoneId ? [rtdb().ref(RTDB_PATHS.dispatchGrid(zoneId, driverUid)).remove()] : []),
+          // Keep the driver's live presence while they are finishing an active
+          // trip. The profile is already offline for dispatch; trip tracking
+          // still needs its current location until the booking ends.
+          ...(!work.carryingBooking ? [rtdb().ref(RTDB_PATHS.presence(driverUid)).set({
+            driverUid,
+            state: 'offline',
+            zoneId,
+            location: null,
+            updatedAtMs: now,
+            clientId: null,
+          })] : []),
+        ]);
+        await writeAuditLog({
+          actorUid: 'system:daily-settlement',
+          actorRole: 'system',
+          action: 'driver_automatically_paused_for_unpaid_settlement',
+          targetType: 'driver',
+          targetId: driverUid,
+          before: { availabilityState: 'online' },
+          after: { availabilityState: 'offline', settlementDay, outstandingPaise: work.outstandingPaise },
+        });
+      }));
     }
     console.log(JSON.stringify({ level: 'info', fn: 'finalizeDriverDailySettlements', settlementDay, settlements: tasks.length }));
   },

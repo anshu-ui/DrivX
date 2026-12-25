@@ -17,7 +17,7 @@ import { formatINR, gstComponentsFor, gstTypeForRoute, type GstType } from '@dri
 import { DriverDutyCalendar } from '../../features/driver/DriverDutyCalendar';
 import { RequireApproval } from '../../components/RequireApproval';
 import { useDriverTrip } from '../../features/driver/trip-control';
-import { useDriverDues } from '../../features/driver/profile';
+import { indiaDailySettlementCutoffReached, useDriverDues } from '../../features/driver/profile';
 import { useDrivenTrips, type DrivenTrip } from '../../features/driver/trips';
 import { openTripInvoice } from '../../features/tripInvoices';
 import { addressLine, dateTime, money, statusLabel, statusTone } from '../../features/customer/labels';
@@ -212,17 +212,19 @@ export default function DriverTrips() {
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
                         <Text variant="caption" tone="faint">
                           {due.status === 'paid'
-                            ? `Remittance cleared${due.method ? ` · ${due.method}` : ''}`
+                            ? `PAID${due.method ? ` · ${due.method}` : ''}`
                             : due.dailySettlementDueId
-                              ? 'Included in today’s combined settlement'
-                              : 'Pay this trip now, or leave it in today’s 10 PM balance'}
+                              ? 'Included in the 10 PM settlement'
+                              : indiaDailySettlementCutoffReached()
+                                ? 'Due now · pay the combined 10 PM settlement'
+                                : 'Pay this trip now or include it in today’s 10 PM settlement'}
                         </Text>
                         <Text variant="caption" tone={due.status === 'paid' ? 'success' : 'warning'}>
                           {formatINR(due.totalPaise)}
                         </Text>
                       </View>
                     ) : null}
-                    {due?.status === 'unpaid' && !due.dailySettlementDueId ? (
+                    {due?.status === 'unpaid' && !due.dailySettlementDueId && !indiaDailySettlementCutoffReached() ? (
                       <Button
                         label={duePayingFor === trip.id ? 'Opening Cashfree…' : `Pay this trip now · ${formatINR(due.totalPaise)}`}
                         appearance="primary"
@@ -249,12 +251,12 @@ export default function DriverTrips() {
                     {duePaymentNotice?.bookingId === trip.id ? (
                       <Text variant="caption" tone="muted" accessibilityRole="alert">{duePaymentNotice.message}</Text>
                     ) : null}
-                    {due?.status === 'unpaid' && due.dailySettlementDueId ? (
+                    {due?.status === 'unpaid' && (due.dailySettlementDueId || indiaDailySettlementCutoffReached()) ? (
                       <Button
-                        label="Review daily settlement"
+                        label="Review 10 PM settlement"
                         appearance="ghost"
                         size="sm"
-                        onPress={() => router.push('/(driver)/documents')}
+                        onPress={() => router.push('/(driver)/dues')}
                         fullWidth
                       />
                     ) : null}

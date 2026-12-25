@@ -25,7 +25,7 @@ import { measureRoute } from '../lib/routes';
 import { driverRouteTarget } from '../lib/driverRouteTarget';
 import { queueInboxInTransaction } from '../lib/notify';
 import { refreshTripTracking } from '../lib/tripTracking';
-import { blockingDriverDues } from '../lib/dues';
+import { blockingDriverDues, describeOutstanding } from '../lib/dues';
 import { confirmArrivalForCaller } from './trip';
 import { observeDriverSpeed } from './speedSafety';
 import { failedPrecondition, notFound, parseInput, permissionDenied } from '../lib/errors';
@@ -209,6 +209,14 @@ export async function respondToAssignmentForCaller(caller: Caller, raw: unknown)
       const currentOffer = liveOffer.data() ?? {};
       const currentBooking = liveBooking.data() ?? {};
       const currentProfile = liveProfile.data() ?? {};
+      const liveDues = await transaction.get(
+        db().collection(`${COLLECTIONS.driverProfiles}/${caller.uid}/${SUBCOLLECTIONS.driverDues}`)
+          .where('status', '==', 'unpaid'),
+      );
+      const blockingDues = blockingDriverDues(liveDues.docs.map((due) => due.data()), now);
+      if (blockingDues.length > 0) {
+        throw failedPrecondition(`${describeOutstanding(blockingDues)} New bookings are held until the office records it.`);
+      }
       const customerUid = typeof currentBooking.customerUid === 'string' ? currentBooking.customerUid : null;
       const [customerProfile, customerUser] = customerUid
         ? await Promise.all([

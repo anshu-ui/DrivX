@@ -38,10 +38,10 @@ describe('driver EOD dues gate', () => {
     expect(blockingDriverDues([child], atCutoff)).toEqual([]);
   });
 
-  it('carries old and undated commissions into today’s close instead of blocking the driver early', () => {
+  it('blocks yesterday’s dated commission immediately, while undated legacy dues retain the cutoff', () => {
     const old = { status: 'unpaid', kind: 'commission', settlementDay: '2026-12-23', totalPaise: 2_000 };
     const legacy = { status: 'unpaid', kind: 'commission', totalPaise: 2_000 };
-    expect(dueBlocksNewDriverWork(old, beforeCutoff)).toBe(false);
+    expect(dueBlocksNewDriverWork(old, beforeCutoff)).toBe(true);
     expect(dueBlocksNewDriverWork(legacy, beforeCutoff)).toBe(false);
     expect(dueAccruesToSettlement(old, today)).toBe(true);
     expect(dueAccruesToSettlement(legacy, today)).toBe(true);
@@ -50,14 +50,22 @@ describe('driver EOD dues gate', () => {
     expect(dueAccruesToSettlement({ ...old, settlementDay: '2026-12-25' }, today)).toBe(false);
   });
 
-  it('carries a previous unpaid daily aggregate into the current close', () => {
+  it('blocks a previous unpaid daily aggregate as overdue and still carries it into the current close', () => {
     const previous = { status: 'unpaid', kind: 'daily_settlement', settlementDay: '2026-12-23', totalPaise: 14_000 };
-    expect(dueBlocksNewDriverWork(previous, beforeCutoff)).toBe(false);
+    expect(dueBlocksNewDriverWork(previous, beforeCutoff)).toBe(true);
     expect(dueAccruesToSettlement(previous, today)).toBe(true);
     expect(dueBlocksNewDriverWork({ status: 'unpaid', kind: 'daily_settlement', settlementDay: today }, beforeCutoff)).toBe(false);
     expect(dueBlocksNewDriverWork({ status: 'unpaid', kind: 'daily_settlement', settlementDay: today }, atCutoff)).toBe(true);
     expect(dueAccruesToSettlement({ ...previous, dailySettlementDueId: `daily_settlement_${today}` }, today)).toBe(false);
     expect(dueAccruesToSettlement({ status: 'unpaid', kind: 'daily_settlement', settlementDay: today }, today)).toBe(false);
+  });
+
+  it('holds a ₹69.16 commission from yesterday when the driver tries Duty the next morning', () => {
+    const yesterday = { status: 'unpaid', kind: 'commission', settlementDay: '2026-12-24', totalPaise: 6_916 };
+    const nextMorning = Date.parse('2026-12-25T04:30:00.000Z'); // 10:00 IST
+    expect(dueBlocksNewDriverWork(yesterday, nextMorning)).toBe(true);
+    expect(blockingDriverDues([yesterday], nextMorning)).toEqual([yesterday]);
+    expect(dueAccruesToSettlement(yesterday, '2026-12-25')).toBe(true);
   });
 
   it('lets a driver continue with many legacy rows, then blocks the whole balance at cutoff', () => {

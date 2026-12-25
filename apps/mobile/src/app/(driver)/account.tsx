@@ -25,6 +25,8 @@ import {
   useUpdateDriverProfile,
 } from '../../features/driver/profile';
 import { useDriverDocuments } from '../../features/driver/documents';
+import { useDriverTrip } from '../../features/driver/trip-control';
+import { useDriverOffers } from '../../features/driver/dispatch';
 import { useDriverRatings, type ReceivedRating } from '../../features/driver/ratings';
 import { useNotifications } from '../../features/customer/queries';
 import { useMarkNotificationRead } from '../../features/customer/mutations';
@@ -110,6 +112,8 @@ export default function DriverAccount() {
   const { profile, loading, unreadable } = useDriverProfile();
   const dues = useDriverDues();
   const documents = useDriverDocuments();
+  const trip = useDriverTrip();
+  const offers = useDriverOffers();
   const ratings = useDriverRatings();
   const notifications = useNotifications('driver');
   const markRead = useMarkNotificationRead('driver');
@@ -275,11 +279,26 @@ export default function DriverAccount() {
                   : ''}
             </Text>
             <Text variant="caption" tone="faint">
-              Work zone: {profile.zoneId ?? 'not recorded'} · {profile.lifetimeTrips} trip
-              {profile.lifetimeTrips === 1 ? '' : 's'} completed
+              Work zone: {profile.zoneId ?? 'not recorded'}
             </Text>
           </Card>
         ) : null}
+
+        <Card style={{ gap: theme.spacing.sm }}>
+          <View style={{ gap: theme.spacing.xxs }}>
+            <Text variant="subheading" tone="brand">Today’s workday</Text>
+            <Text variant="caption" tone="muted">A quick overview. Open Duty to receive or pause bookings.</Text>
+          </View>
+          {[
+            { label: 'Duty', value: trip.data ? 'Trip par' : profile?.availabilityState === 'online' ? 'Duty chalu' : 'Duty band' },
+            { label: 'Next trip', value: trip.data ? `${trip.data.reference}${trip.data.scheduledForMs ? ` · ${new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'short' }).format(trip.data.scheduledForMs)}` : ''}` : (offers.data?.length ?? 0) > 0 ? `${offers.data!.length} offer${offers.data!.length === 1 ? '' : 's'} to review` : 'No trip assigned yet' },
+          ].map((item) => (
+            <View key={item.label} style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md, borderTopWidth: theme.borderWidth.hairline, borderTopColor: theme.colors.border, paddingTop: theme.spacing.xs }}>
+              <Text variant="caption" tone="muted">{item.label}</Text>
+              <Text variant="caption" tone="default" style={{ flex: 1, textAlign: 'right' }}>{item.value}</Text>
+            </View>
+          ))}
+        </Card>
 
         {profile ? (
           <Card style={{ gap: theme.spacing.md }}>
@@ -503,10 +522,10 @@ export default function DriverAccount() {
             </View>
           ))}
           <Button
-            label="Open earnings"
+            label="View balance and payment options"
             appearance="secondary"
             size="sm"
-            onPress={() => router.push('/(driver)/earnings')}
+            onPress={() => router.push('/(driver)/dues')}
           />
         </Card>
 

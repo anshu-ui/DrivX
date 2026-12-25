@@ -98,9 +98,13 @@ export function dueBlocksNewDriverWork(due: Record<string, unknown>, nowMs: numb
   const kind = String(due.kind ?? '');
   if (kind !== 'commission' && kind !== 'speed_penalty' && kind !== 'late_arrival_penalty' && kind !== 'daily_settlement') return true;
   const day = typeof due.settlementDay === 'string' ? due.settlementDay : null;
-  // Legacy commission rows and unpaid previous daily aggregates carry into the
-  // current EOD balance. No trip remittance blocks work before today's cutoff.
-  if (day && day > indiaSettlementDay(nowMs)) return false;
+  // A previous service day's unpaid balance missed its 10 PM deadline, so it
+  // blocks new work immediately on the next day. Today's charges accrue until
+  // tonight's cutoff; future-dated rows are not due yet. Undated legacy rows
+  // keep the historical cutoff behavior because their service day is unknown.
+  const today = indiaSettlementDay(nowMs);
+  if (day && day > today) return false;
+  if (day && day < today) return true;
   return indiaSettlementCutoffReached(nowMs);
 }
 

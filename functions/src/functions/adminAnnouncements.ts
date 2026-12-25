@@ -11,6 +11,7 @@ import { requireAdmin, requireAdminCaller, type Caller } from '../lib/guards';
 import { deliverInbox } from '../lib/notify';
 import { sendWhatsAppTemplateText } from '../lib/whatsapp';
 import { localAnnouncementDraft } from '../lib/announcementDraft';
+import { announcementWhatsAppStatus, resolveAnnouncementChannels } from '../lib/announcementDelivery';
 
 const audienceSchema = z.enum(['all', 'customers', 'drivers']);
 const requestSchema = z.discriminatedUnion('action', [
@@ -128,15 +129,13 @@ export async function manageAdminAnnouncementsForCaller(caller: Caller, raw: unk
     const body = typeof source.body === 'string' ? source.body : '';
     const audience = audienceSchema.safeParse(source.audience);
     if (!title || !body || !audience.success) throw failedPrecondition('That announcement cannot be repeated because its content is incomplete.');
-    if (source.sendWhatsApp === true && !configuredWhatsAppMarketingTemplateName()) {
-      throw failedPrecondition('WhatsApp announcement delivery is not configured. Add the approved Meta marketing template name before repeating this send.');
-    }
+    const channels = resolveAnnouncementChannels(source.sendApp !== false, source.sendWhatsApp === true);
     const ref = announcements.doc();
     const createdAtMs = Date.now();
     const record = {
       title, body, audience: audience.data, status: 'queued', actorUid: caller.uid,
-      sendApp: source.sendApp !== false,
-      sendWhatsApp: source.sendWhatsApp === true,
+      sendApp: channels.sendApp,
+      sendWhatsApp: channels.sendWhatsApp,
       repeatedFromId: original.id, createdAtMs, createdAt: serverTimestamp(), recipientCount: 0,
     };
     await ref.create(record);
@@ -161,15 +160,13 @@ export async function manageAdminAnnouncementsForCaller(caller: Caller, raw: unk
 
   if (!input.title || !input.body) throw failedPrecondition('Enter both a notification title and message.');
   if (!input.sendApp && !input.sendWhatsApp) throw failedPrecondition('Choose at least one delivery channel.');
-  if (input.sendWhatsApp && !configuredWhatsAppMarketingTemplateName()) {
-    throw failedPrecondition('WhatsApp coupon delivery is not ready yet. Add and approve the DrivX marketing message template in Meta, then configure its template name. The app notification was not sent.');
-  }
+  const channels = resolveAnnouncementChannels(input.sendApp, input.sendWhatsApp);
   const ref = announcements.doc();
   const createdAtMs = Date.now();
   const record = {
     title: input.title, body: input.body, audience: input.audience, status: 'queued',
-    sendApp: input.sendApp,
-    sendWhatsApp: input.sendWhatsApp,
+    sendApp: channels.sendApp,
+    sendWhatsApp: channels.sendWhatsApp,
     actorUid: caller.uid, createdAtMs, createdAt: serverTimestamp(), recipientCount: 0,
   };
   await ref.create(record);
@@ -207,13 +204,16 @@ export const adminAnnouncementCreated = onDocumentCreated(
     let whatsappNoConsentCount = 0;
     let whatsappNoPhoneCount = 0;
     const whatsappFailureReasons: Record<string, number> = {};
-    const sendApp = initial.sendApp !== false;
-    const sendWhatsApp = initial.sendWhatsApp === true;
+    const channels = resolveAnnouncementChannels(initial.sendApp !== false, initial.sendWhatsApp === true);
+    const { sendApp, sendWhatsApp } = channels;
     const whatsappTemplateName = sendWhatsApp ? configuredWhatsAppMarketingTemplateName() : '';
     const whatsappPhoneNumberId = WHATSAPP_PHONE_NUMBER_ID.value().replace(/\D/g, '');
-    if (sendWhatsApp && (!whatsappTemplateName || !whatsappPhoneNumberId || !WHATSAPP_ACCESS_TOKEN.value())) {
-      throw failedPrecondition('WhatsApp marketing sender or approved template is not configured.');
-    }
+    const whatsappStatus = announcementWhatsAppStatus({
+      requested: sendWhatsApp,
+      templateName: whatsappTemplateName,
+      phoneNumberId: whatsappPhoneNumberId,
+      accessToken: sendWhatsApp ? WHATSAPP_ACCESS_TOKEN.value() : '',
+    });
     for (let offset = 0; offset < targets.length; offset += 20) {
       const current = await snapshot.ref.get();
       if (!current.exists || current.get('status') === 'withdrawn') {
@@ -248,7 +248,7 @@ export const adminAnnouncementCreated = onDocumentCreated(
         }
       }
 
-      if (sendWhatsApp) {
+      if (sendWhatsApp && whatsappStatus === 'ready') {
         for (const uid of activeUids) {
           const [account, customer, driver] = await Promise.all([
             db().doc(`users/${uid}`).get(),
@@ -321,8 +321,8 @@ export const adminAnnouncementCreated = onDocumentCreated(
     }
     await snapshot.ref.set({
       status: 'sent', recipientCount,
-      whatsappStatus: !sendWhatsApp
-        ? 'not_requested'
+      whatsappStatus: whatsappStatus !== 'ready'
+        ? whatsappStatus
         : whatsappFailureCount > 0 && whatsappRecipientCount > 0
           ? 'partial'
           : whatsappFailureCount > 0

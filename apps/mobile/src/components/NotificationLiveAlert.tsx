@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNotifications, type NotificationView } from '../features/customer/queries';
 import { mobileTheme } from '../features/mobileTheme';
 import { markInboxAlertShown } from '../features/customer/notificationPresentation';
+import { notificationRouteForSurface } from '../features/notificationRoutes';
 
 /** Foreground updates remain visible even when device push permission is off. */
 export function NotificationLiveAlert({ surface }: { surface: 'customer' | 'driver' }) {
@@ -51,9 +52,9 @@ export function NotificationLiveAlert({ surface }: { surface: 'customer' | 'driv
   const { colors } = mobileTheme;
 
   function openAlert() {
-    const route = alert?.route;
+    const route = notificationRouteForSurface(alert?.route, surface);
     setAlert(null);
-    if (route?.startsWith('/') && !route.startsWith('//')) router.push(route as Href);
+    if (route) router.push(route as Href);
     else router.push((surface === 'customer' ? '/(customer)/account' : '/(driver)/account') as Href);
   }
 

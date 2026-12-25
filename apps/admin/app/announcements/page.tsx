@@ -79,11 +79,9 @@ export default function AnnouncementsPage() {
       setBody('');
       setSendApp(true);
       setSendWhatsApp(false);
-      setNotice(sendApp && sendWhatsApp
-        ? 'Announcement queued for app inbox/push and opted-in WhatsApp recipients using the approved Meta marketing template.'
-        : sendWhatsApp
-          ? 'Announcement queued for opted-in WhatsApp recipients using the approved Meta marketing template.'
-          : 'Announcement queued for app inbox and device push where permissions allow.');
+      setNotice(sendWhatsApp
+        ? 'DrivX app inbox/push is queued. WhatsApp is sent only to opted-in recipients when the approved Meta template is ready.'
+        : 'Announcement queued for app inbox and device push where permissions allow.');
       await refresh();
     } catch (caught) {
       setError(describe(caught));
@@ -181,12 +179,12 @@ export default function AnnouncementsPage() {
             <fieldset className="grid gap-2 rounded-xl border border-line bg-surface-muted p-4 text-sm">
               <legend className="px-1 font-semibold text-ink-muted">Delivery channels</legend>
               <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface p-3">
-                <input type="checkbox" checked={sendApp} onChange={(event) => setSendApp(event.target.checked)} className="mt-0.5 h-4 w-4 accent-accent" />
-                <span><strong>DrivX app inbox + push</strong><span className="mt-1 block text-xs leading-5 text-ink-muted">The notice stays in the user’s app inbox. Push depends on device permissions.</span></span>
+                <input type="checkbox" checked={sendApp || sendWhatsApp} disabled={sendWhatsApp} onChange={(event) => setSendApp(event.target.checked)} className="mt-0.5 h-4 w-4 accent-accent disabled:opacity-70" />
+                <span><strong>DrivX app inbox + push</strong><span className="mt-1 block text-xs leading-5 text-ink-muted">The notice stays in the user’s app inbox. Push depends on device permissions. Included whenever WhatsApp is selected.</span></span>
               </label>
               <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface p-3">
-                <input type="checkbox" checked={sendWhatsApp} onChange={(event) => setSendWhatsApp(event.target.checked)} className="mt-0.5 h-4 w-4 accent-accent" />
-                <span><strong>WhatsApp, with separate offers consent</strong><span className="mt-1 block text-xs leading-5 text-ink-muted">Only opted-in customers/drivers receive this, using the approved Meta marketing template. Routine trip-status messages are never sent here.</span></span>
+                <input type="checkbox" checked={sendWhatsApp} onChange={(event) => { const checked = event.target.checked; setSendWhatsApp(checked); if (checked) setSendApp(true); }} className="mt-0.5 h-4 w-4 accent-accent" />
+                <span><strong>WhatsApp, with separate offers consent</strong><span className="mt-1 block text-xs leading-5 text-ink-muted">Only opted-in customers/drivers receive this using the approved Meta template. If approval/configuration is pending, the DrivX app inbox still receives the announcement. Routine trip-status messages are separate.</span></span>
               </label>
             </fieldset>
             <div className="flex flex-wrap items-center gap-3">
