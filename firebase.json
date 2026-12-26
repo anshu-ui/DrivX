@@ -6,6 +6,7 @@
       "predeploy": [
         "node scripts/build-service-pages.mjs",
         "node scripts/stage-public-site.mjs",
+        "node scripts/build-customer-web.mjs",
         "node scripts/build-driver-web.mjs",
         "node scripts/stage-firebase-web-push-config.mjs .firebase/live-site/driver .firebase/live-site/customer"
       ],

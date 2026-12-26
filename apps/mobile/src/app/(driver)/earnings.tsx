@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { Card, Divider, Screen, ScreenHeader, StateView, Text, useTheme } from '@drivx/ui';
 import { formatINR } from '@drivx/domain';
 import { RequireApproval } from '../../components/RequireApproval';
-import { useDriverDues } from '../../features/driver/profile';
+import { useDriverDues, useDriverProfile, type DriverAccess } from '../../features/driver/profile';
 import { FunctionCallError } from '@drivx/firebase-client';
 import { useDrivenTrips, useDriverEarningsSummary, type DrivenTrip } from '../../features/driver/trips';
 import { DriverEarningPlanner } from '../../features/driver/DriverEarningPlanner';
@@ -54,6 +54,13 @@ export default function DriverEarnings() {
   const trips = useDrivenTrips();
   const summary = useDriverEarningsSummary();
   const dues = useDriverDues();
+  const profileState = useDriverProfile();
+  const access: DriverAccess = {
+    status: profileState.unreadable ? 'unknown' : profileState.profile?.verificationStatus ?? 'not_started',
+    fullName: profileState.profile?.fullName ?? null,
+    rejectionReason: profileState.profile?.rejectionReason ?? null,
+    loading: profileState.loading,
+  };
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('today');
 
   const rows = trips.data ?? [];
@@ -81,7 +88,7 @@ export default function DriverEarnings() {
     <Screen>
       <View style={{ gap: theme.spacing.lg }}>
         <ScreenHeader title="Earnings" />
-        <RequireApproval>
+        <RequireApproval access={access} dues={dues} profile={profileState}>
           <DriverEarningPlanner summary={summary.data} />
           {trips.isError ? (
             <StateView

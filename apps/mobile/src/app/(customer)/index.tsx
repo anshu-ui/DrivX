@@ -24,10 +24,12 @@ import {
   SectionCard,
   SelectBox,
   Sheet,
+  Skeleton,
   StateView,
   StatusPill,
   Tag,
   Text,
+  useReducedMotion,
   useTheme,
 } from '@drivx/ui';
 import {
@@ -43,10 +45,8 @@ import {
 } from '@drivx/domain';
 import { QuickTripTemplates } from '../../features/customer/TripTemplates';
 import { BrandBar } from '../../components/BrandBar';
-import { MobileWelcomeHero } from '../../components/MobileWelcomeHero';
 import { useSession } from '../../features/auth/AuthProvider';
 import {
-  useCustomerProfile,
   useBookingDetail,
   useSavedPlaces,
 } from '../../features/customer/queries';
@@ -73,6 +73,7 @@ import { useBookingClock } from '../../features/customer/useBookingClock';
 import { dateTime, money } from '../../features/customer/labels';
 import { callFunction } from '@drivx/firebase-client';
 import { firebase } from '../../lib/firebase';
+import { trackAppHealthEvent } from '../../lib/analytics';
 
 const CAR_OPTIONS: { id: CarType; title: string }[] = [
   { id: 'hatchback', title: 'Hatchback' },
@@ -155,6 +156,7 @@ function Marker({ kind }: { kind: 'pickup' | 'dropoff' }) {
 
 export default function CustomerHome() {
   const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const [entrance] = useState(() => new Animated.Value(0));
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 1080;
@@ -164,21 +166,13 @@ export default function CustomerHome() {
   const requestedDriverBookingId = Array.isArray(params.preferredDriverBookingId)
     ? params.preferredDriverBookingId[0]
     : params.preferredDriverBookingId;
-  const { user } = useSession();
+  const { user, profileDraft } = useSession();
   const userId = user?.uid ?? null;
-  const profile = useCustomerProfile();
   const savedPlaces = useSavedPlaces();
   const rebookQuery = useBookingDetail(rebookBookingId);
   const options = useBookingOptions();
-  const catalogue = useEnabledServiceCatalogue();
+  const catalogue = useEnabledServiceCatalogue(options.isError || options.data?.failed === true);
   const booking = useCreateBooking();
-  const [rewardsReload, setRewardsReload] = useState(0);
-  const [rewardLoadState, setRewardLoadState] = useState<{
-    userId: string;
-    reload: number;
-    account: { walletPaise: number; milesPoints: number } | null;
-    error: boolean;
-  } | null>(null);
   const [couponCode, setCouponCode] = useState('');
   const [couponPreview, setCouponPreview] = useState<{
     identity: string;
@@ -189,44 +183,28 @@ export default function CustomerHome() {
   } | null>(null);
   const [couponPreviewPendingIdentity, setCouponPreviewPendingIdentity] = useState<string | null>(null);
   const [couponPreviewErrorState, setCouponPreviewErrorState] = useState<{ identity: string; message: string } | null>(null);
-  const [useWallet, setUseWallet] = useState(false);
-  const [useMiles, setUseMiles] = useState(false);
   const [business, setBusiness] = useState<{ uid: string; id: string; name: string; gstin: string; maxBookingPaise: number } | null>(null);
+  const [businessCheckedFor, setBusinessCheckedFor] = useState<string | null>(null);
   const [useBusiness, setUseBusiness] = useState(false);
-  useEffect(() => {
-    if (!userId) return;
-    let active = true;
-    void callFunction<Record<string, never>, { account: { id: string; name: string; gstin: string; maxBookingPaise: number } | null }>(firebase(), 'getMyBusinessAccount', {})
-      .then(({ account }) => { if (active && account) setBusiness({ ...account, uid: userId }); })
-      .catch(() => { /* Personal booking remains available when business access cannot be checked. */ });
-    return () => { active = false; };
-  }, [userId]);
   const businessAccount = business?.uid === userId ? business : null;
   const [gstDetailsOpen, setGstDetailsOpen] = useState(false);
   const [gstBusinessName, setGstBusinessName] = useState('');
   const [gstin, setGstin] = useState('');
   const [gstDetailsError, setGstDetailsError] = useState<string | null>(null);
-  const [conditionOptIn, setConditionOptIn] = useState(false);
+  const [vehicleDetailsOpen, setVehicleDetailsOpen] = useState(false);
   const [whatsappUpdatesOptIn, setWhatsappUpdatesOptIn] = useState(false);
   const [rebookAppliedId, setRebookAppliedId] = useState<string | null>(null);
   const [preferredDriverBookingId, setPreferredDriverBookingId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!userId) return;
-    let active = true;
-    void callFunction<{ role: 'customer' }, { account: { walletPaise: number; milesPoints: number } }>(firebase(), 'getRewards', { role: 'customer' })
-      .then((result) => { if (active) setRewardLoadState({ userId, reload: rewardsReload, account: result.account, error: false }); })
-      .catch(() => { if (active) setRewardLoadState({ userId, reload: rewardsReload, account: null, error: true }); });
-    return () => { active = false; };
-  }, [userId, rewardsReload]);
-
-  const hasCurrentRewards = Boolean(userId && rewardLoadState?.userId === userId && rewardLoadState.reload === rewardsReload);
-  const rewardCheckout = hasCurrentRewards ? rewardLoadState?.account ?? null : null;
-  const rewardsLoadError = hasCurrentRewards && rewardLoadState?.error === true;
-
-  useEffect(() => {
-    Animated.timing(entrance, { toValue: 1, duration: 320, useNativeDriver: true }).start();
-  }, [entrance]);
+    if (reducedMotion) {
+      entrance.setValue(1);
+      return undefined;
+    }
+    const animation = Animated.timing(entrance, { toValue: 1, duration: 280, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [entrance, reducedMotion]);
 
   const [serviceTypeId, setServiceTypeId] = useState<ServiceTypeId | null>(null);
   const [hoveredMode, setHoveredMode] = useState<string | null>(null);
@@ -257,6 +235,11 @@ export default function CustomerHome() {
   const [carType, setCarType] = useState<CarType>('either');
   const [transmission, setTransmission] = useState<Transmission>('either');
   const [vehicleDescription, setVehicleDescription] = useState('');
+  const vehicleSummary = [
+    vehicleDescription.trim(),
+    carType === 'either' ? null : CAR_OPTIONS.find((option) => option.id === carType)?.title,
+    transmission === 'either' ? null : TRANSMISSION_OPTIONS.find((option) => option.id === transmission)?.title,
+  ].filter(Boolean).join(' · ');
   const [dailyInstructions, setDailyInstructions] = useState('');
   // Customers see the full server quote immediately; they can still collapse it.
   const [showFareDetails, setShowFareDetails] = useState(true);
@@ -302,13 +285,10 @@ export default function CustomerHome() {
     setScheduleNotice(null);
     setCouponCode('');
     setCouponPreview(null);
-    setUseWallet(false);
-    setUseMiles(false);
     setUseBusiness(false);
     setGstBusinessName('');
     setGstin('');
     setGstDetailsError(null);
-    setConditionOptIn(false);
     setWhatsappUpdatesOptIn(false);
     setIdempotencyKey(newIdempotencyKey());
     setPreferredDriverBookingId(
@@ -377,6 +357,30 @@ export default function CustomerHome() {
   const quote = useFareQuote(draft);
   const outcome = quote.data;
   const breakdown = outcome && !outcome.failed ? outcome.quote.breakdown : null;
+  const hasSelectedRoute = Boolean(userId && pickup && destination && breakdown);
+  const lastQuoteError = useRef<unknown>(null);
+  useEffect(() => {
+    if (quote.isError && quote.error && lastQuoteError.current !== quote.error) {
+      lastQuoteError.current = quote.error;
+      trackAppHealthEvent('fare_quote', 'failure', quote.error);
+    } else if (!quote.isError) {
+      lastQuoteError.current = null;
+    }
+  }, [quote.error, quote.isError]);
+
+  // These two callables only affect the optional checkout controls. Deferring
+  // them until a live quote exists keeps the booking screen's first paint
+  // focused on the service, profile, and saved places it needs to start a trip.
+  useEffect(() => {
+    if (!hasSelectedRoute || !userId || businessCheckedFor === userId) return undefined;
+    let active = true;
+    void callFunction<Record<string, never>, { account: { id: string; name: string; gstin: string; maxBookingPaise: number } | null }>(firebase(), 'getMyBusinessAccount', {})
+      .then(({ account }) => { if (active && account) setBusiness({ ...account, uid: userId }); })
+      .catch(() => { /* Personal booking remains available when business access cannot be checked. */ })
+      .finally(() => { if (active) setBusinessCheckedFor(userId); });
+    return () => { active = false; };
+  }, [businessCheckedFor, hasSelectedRoute, userId]);
+
   const nowMs = useBookingClock(scheduledForMs, breakdown?.expiresAtMs ?? null);
   const normalizedCouponCode = couponCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
   const couponPreviewBusy = couponPreviewPendingIdentity === identity;
@@ -482,7 +486,7 @@ export default function CustomerHome() {
         tagline="Safar aapka, driver hamara"
         right={
           <View
-            accessibilityLabel={`Signed in as ${profile.data?.fullName ?? user?.phoneNumber ?? 'customer'}`}
+            accessibilityLabel={`Signed in as ${profileDraft.fullName || user?.phoneNumber || 'customer'}`}
             style={{
               width: theme.sizing.avatarMd,
               height: theme.sizing.avatarMd,
@@ -493,7 +497,7 @@ export default function CustomerHome() {
             }}
           >
             <Text variant="label" tone="brand">
-              {initialsOf(profile.data?.fullName ?? null, user?.phoneNumber ?? null)}
+              {initialsOf(profileDraft.fullName || null, user?.phoneNumber ?? null)}
             </Text>
           </View>
         }
@@ -525,12 +529,6 @@ export default function CustomerHome() {
             message="Every service is either switched off or has no pricing rule. An administrator has to enable one."
           />
         ) : null}
-
-        <MobileWelcomeHero
-          name={profile.data?.fullName}
-          fallback="there"
-          role="customer"
-        />
 
         {rebookBookingId ? (
           rebookQuery.isPending ? (
@@ -601,12 +599,20 @@ export default function CustomerHome() {
 
         <QuickTripTemplates />
         <View style={{ gap: theme.spacing.xs }}>
-          <Text variant="overline" tone="primary">YOUR DRIVX JOURNEY</Text>
           <Text variant="heading" tone="brand">Choose your service</Text>
           <Text variant="caption" tone="muted">Select a trip type, then add your pickup and destination.</Text>
         </View>
 
-        <View style={{ flexDirection: 'row', flexWrap: compactModes ? 'wrap' : 'nowrap', gap: modeGap, padding: 5, borderRadius: theme.radius.xl, backgroundColor: theme.colors.surfaceMuted, borderWidth: 1, borderColor: theme.colors.border }}>
+        {options.isPending ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: modeGap, padding: 5, borderRadius: theme.radius.xl, backgroundColor: theme.colors.surfaceMuted, borderWidth: 1, borderColor: theme.colors.border }}>
+            {modeSegments.map((mode) => (
+              <View key={mode.key} style={{ flexGrow: 1, flexBasis: compactModes ? '46%' : 0, minWidth: 0, minHeight: compactModes ? 54 : 78, alignItems: 'center', justifyContent: 'center', gap: theme.spacing.xs }}>
+                <Skeleton width={30} height={30} />
+                <Skeleton width={compactModes ? 58 : 72} height={12} />
+              </View>
+            ))}
+          </View>
+        ) : <View style={{ flexDirection: 'row', flexWrap: compactModes ? 'wrap' : 'nowrap', gap: modeGap, padding: 5, borderRadius: theme.radius.xl, backgroundColor: theme.colors.surfaceMuted, borderWidth: 1, borderColor: theme.colors.border }}>
           {modeSegments.map((mode) => {
             const enabledInCatalogue = visibleServiceIds.includes(mode.serviceId);
             const modeService = services.find((row) => row.id === mode.serviceId) ?? null;
@@ -672,7 +678,7 @@ export default function CustomerHome() {
               </Pressable>
             );
           })}
-        </View>
+        </View>}
 
         {selectedMode === 'outstation' ? (
           <Card style={{ gap: theme.spacing.sm, padding: theme.spacing.md, borderColor: theme.colors.border }}>
@@ -801,38 +807,67 @@ export default function CustomerHome() {
                 gap: theme.spacing.lg,
               }}
             >
-              <SectionCard
-                title="Vehicle details"
-                icon={<Ionicons name="car-outline" size={16} color={theme.colors.primaryInk} />}
-              >
-                <Text variant="caption" tone="muted">Tell your driver which car to expect.</Text>
-                <TextInput
-                  accessibilityLabel="Car make and model"
-                  placeholder="Make and model · e.g. Honda City"
-                  placeholderTextColor={theme.colors.textFaint}
-                  value={vehicleDescription}
-                  onChangeText={setVehicleDescription}
-                  maxLength={80}
-                  returnKeyType="done"
-                  style={{
-                    minHeight: 48, borderWidth: 1, borderColor: theme.colors.border,
-                    borderRadius: theme.radius.md, paddingHorizontal: theme.spacing.md,
-                    color: theme.colors.text, backgroundColor: theme.colors.surface,
-                  }}
-                />
-                <Text variant="label" tone="muted">Car type</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
-                  {CAR_OPTIONS.map((option) => (
-                    <Chip key={option.id} title={option.title} selected={carType === option.id} onPress={() => setCarType(option.id)} />
-                  ))}
-                </View>
-                <Text variant="label" tone="muted">Transmission</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
-                  {TRANSMISSION_OPTIONS.map((option) => (
-                    <Chip key={option.id} title={option.title} selected={transmission === option.id} onPress={() => setTransmission(option.id)} />
-                  ))}
-                </View>
-              </SectionCard>
+              {!vehicleDetailsOpen ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={vehicleSummary ? `Vehicle details: ${vehicleSummary}. Edit` : 'Add vehicle details'}
+                  onPress={() => setVehicleDetailsOpen(true)}
+                  style={({ pressed }) => ({
+                    minHeight: 60,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: theme.spacing.sm,
+                    paddingHorizontal: theme.spacing.md,
+                    borderRadius: theme.radius.lg,
+                    borderWidth: theme.borderWidth.thin,
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.surface,
+                    opacity: pressed ? 0.78 : 1,
+                  })}
+                >
+                  <Ionicons name="car-outline" size={18} color={theme.colors.primaryInk} />
+                  <Text variant="label" tone="brand" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+                    {vehicleSummary ? `Vehicle details · ${vehicleSummary}` : 'Add vehicle details · Optional'}
+                  </Text>
+                  <Ionicons name="chevron-down" size={18} color={theme.colors.textMuted} />
+                </Pressable>
+              ) : (
+                <SectionCard
+                  title="Vehicle details"
+                  icon={<Ionicons name="car-outline" size={16} color={theme.colors.primaryInk} />}
+                  action={<HeaderAction label="Done" icon="chevron-up" onPress={() => setVehicleDetailsOpen(false)} />}
+                >
+                  <View style={{ gap: theme.spacing.sm }}>
+                    <Text variant="caption" tone="muted">Tell your driver which car to expect.</Text>
+                    <TextInput
+                      accessibilityLabel="Car make and model"
+                      placeholder="Make and model · e.g. Honda City"
+                      placeholderTextColor={theme.colors.textFaint}
+                      value={vehicleDescription}
+                      onChangeText={setVehicleDescription}
+                      maxLength={80}
+                      returnKeyType="done"
+                      style={{
+                        minHeight: 48, borderWidth: 1, borderColor: theme.colors.border,
+                        borderRadius: theme.radius.md, paddingHorizontal: theme.spacing.md,
+                        color: theme.colors.text, backgroundColor: theme.colors.surface,
+                      }}
+                    />
+                    <Text variant="label" tone="muted">Car type</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
+                      {CAR_OPTIONS.map((option) => (
+                        <Chip key={option.id} title={option.title} selected={carType === option.id} onPress={() => setCarType(option.id)} />
+                      ))}
+                    </View>
+                    <Text variant="label" tone="muted">Transmission</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
+                      {TRANSMISSION_OPTIONS.map((option) => (
+                        <Chip key={option.id} title={option.title} selected={transmission === option.id} onPress={() => setTransmission(option.id)} />
+                      ))}
+                    </View>
+                  </View>
+                </SectionCard>
+              )}
 
               <SectionCard
                 title="Trip itinerary"
@@ -994,10 +1029,8 @@ export default function CustomerHome() {
                 }
                 footer={
                   <View style={{ gap: theme.spacing.sm }}>
-                    {rewardCheckout ? (
+                    {breakdown ? (
                       <Card tone="inset" style={{ gap: theme.spacing.xs }}>
-                        <Text variant="label" tone="brand">DrivX Rewards</Text>
-                        <Text variant="caption" tone="muted">Available: {money(rewardCheckout.walletPaise)} wallet credit · {rewardCheckout.milesPoints} Miles (100 Miles = ₹20)</Text>
                         <TextInput
                           value={couponCode}
                           onChangeText={(value) => {
@@ -1073,31 +1106,14 @@ export default function CustomerHome() {
                             fullWidth
                           />
                         )}
-                        {!activeCoupon ? (
-                          <Text variant="caption" tone="muted">Apply a coupon to preview the reduced fare. The server validates it before you confirm the ride.</Text>
-                        ) : null}
                         {couponPreviewError ? (
                           <Text variant="caption" tone="danger" accessibilityRole="alert">{couponPreviewError}</Text>
                         ) : null}
                         {activeCoupon ? (
                           <Text variant="caption" tone="muted">
-                            Fare {money(activeCoupon.baseFarePaise)} − coupon {money(activeCoupon.discountPaise)} = {money(activeCoupon.customerPayablePaise)} before wallet or Miles.
+                            Fare {money(activeCoupon.baseFarePaise)} − coupon {money(activeCoupon.discountPaise)} = {money(activeCoupon.customerPayablePaise)}.
                           </Text>
                         ) : null}
-                        {rewardCheckout.walletPaise > 0 ? <Pressable onPress={() => setUseWallet((v) => !v)}><Text variant="caption" tone={useWallet ? 'success' : 'primary'}>{useWallet ? '✓ ' : '○ '}Use wallet credit up to {money(rewardCheckout.walletPaise)}</Text></Pressable> : null}
-                        {rewardCheckout.milesPoints > 0 ? <Pressable onPress={() => setUseMiles((v) => !v)}><Text variant="caption" tone={useMiles ? 'success' : 'primary'}>{useMiles ? '✓ ' : '○ '}Use {rewardCheckout.milesPoints} available Miles</Text></Pressable> : null}
-                        <Text variant="caption" tone="faint">The server checks this coupon again when you confirm. Nothing is charged until your ride is completed.</Text>
-                      </Card>
-                    ) : rewardsLoadError ? (
-                      <Card tone="inset" style={{ gap: theme.spacing.xs }}>
-                        <Text variant="label" tone="brand">DrivX Rewards</Text>
-                        <Text variant="caption" tone="danger" accessibilityRole="alert">Could not load your wallet and Miles right now.</Text>
-                        <Button label="Retry rewards" appearance="secondary" onPress={() => setRewardsReload((value) => value + 1)} />
-                      </Card>
-                    ) : user ? (
-                      <Card tone="inset" style={{ gap: theme.spacing.xs }}>
-                        <Text variant="label" tone="brand">DrivX Rewards</Text>
-                        <Text variant="caption" tone="muted">Loading your wallet and Miles…</Text>
                       </Card>
                     ) : null}
                     {breakdown ? (
@@ -1107,9 +1123,12 @@ export default function CustomerHome() {
                           : `Valid until ${dateTime(breakdown.expiresAtMs)}.`}
                       </Text>
                     ) : (
-                      <Text variant="caption" tone="muted">
-                        Add both places to see the fare.
-                      </Text>
+                      pickup && destination && quote.isFetching ? (
+                        <View accessibilityLabel="Calculating fare" style={{ minHeight: 58, gap: theme.spacing.xs, justifyContent: 'center' }}>
+                          <Skeleton width="46%" height={14} />
+                          <Skeleton width="75%" height={12} />
+                        </View>
+                      ) : <Text variant="caption" tone="muted">Add both places to see the fare.</Text>
                     )}
                     {businessAccount ? <Card tone="inset" style={{ gap: theme.spacing.xs }}>
                       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: useBusiness }}
@@ -1155,13 +1174,6 @@ export default function CustomerHome() {
                         {gstDetailsError ? <Text variant="caption" tone="danger" accessibilityRole="alert">{gstDetailsError}</Text> : null}
                       </View> : null}
                     </Card> : null}
-                    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: conditionOptIn }}
-                      onPress={() => setConditionOptIn((v) => !v)}
-                      style={{ minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
-                      <Ionicons name={conditionOptIn ? 'checkbox' : 'square-outline'} size={23} color={theme.colors.primary} />
-                      <View style={{ flex: 1 }}><Text variant="bodyStrong">Optional car condition report</Text>
-                        <Text variant="caption" tone="muted">Allow the driver to add pickup and drop-off photos for this trip. Visible to you, the driver and DrivX staff for up to 30 days.</Text></View>
-                    </Pressable>
                     <Pressable
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: whatsappUpdatesOptIn }}
@@ -1173,7 +1185,6 @@ export default function CustomerHome() {
                       </View>
                       <View style={{ flex: 1, gap: 2 }}>
                         <Text variant="label">Booking updates and trip PDFs on WhatsApp</Text>
-                        <Text variant="caption" tone="muted">Optional for this booking: driver/pickup updates and booking or invoice PDFs go to your DrivX number. Promotions are separate.</Text>
                       </View>
                     </Pressable>
                     {startTooSoon ? (
@@ -1228,10 +1239,10 @@ export default function CustomerHome() {
                             scheduledForMs,
                             packageTierId,
                             couponCode: activeCoupon?.couponCode,
-                            redeemWalletPaise: useWallet ? (rewardCheckout?.walletPaise ?? 0) : 0,
-                            redeemMilesPoints: useMiles ? (rewardCheckout?.milesPoints ?? 0) : 0,
+                            redeemWalletPaise: 0,
+                            redeemMilesPoints: 0,
                             whatsappUpdatesOptIn,
-                            conditionReportOptIn: conditionOptIn,
+                            conditionReportOptIn: false,
                             ...(preferredDriverBookingId ? { preferredDriverBookingId } : {}),
                             ...(useBusiness && businessAccount ? { businessAccountId: businessAccount.id } : {}),
                             ...(hasTaxDetails ? { customerTaxDetails: { businessName: cleanBusinessName, gstin: cleanGstin } } : {}),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { PillTone } from '@drivx/ui';
 import { collection, doc, onSnapshot, updateDoc } from 'firebase/firestore';
@@ -13,6 +13,7 @@ import {
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
 import { isDueCollectible, todayIndia } from './duePolicy';
+import { DriverSessionContext } from './DriverSessionContext';
 export { indiaDailySettlementCutoffReached, isDueCollectible } from './duePolicy';
 
 /**
@@ -139,7 +140,7 @@ const UNREADABLE_DUES: DriverDues = { loading: false, unreadable: true, rows: []
  * looking at two different totals, and a rate the office changes tomorrow cannot
  * be applied to a bill that was already issued.
  */
-export function useDriverDues(): DriverDues {
+export function useDriverDuesLive(): DriverDues {
   const { user } = useSession();
   const uid = user?.uid ?? null;
   // Tagged with the uid it was read for, so signing in as somebody else shows
@@ -221,6 +222,11 @@ export function useDriverDues(): DriverDues {
     }, 0),
     outstandingPaise: rows.reduce((sum, row) => (isDueCollectible(row, nowMs) ? sum + row.totalPaise : sum), 0),
   };
+}
+
+/** Shared session feed: every driver tab reads the single root subscription. */
+export function useDriverDues(): DriverDues {
+  return useContext(DriverSessionContext)?.dues ?? LOADING_DUES;
 }
 
 /** The sentences a driver reads about their own bill, in their numbers. */
@@ -335,7 +341,7 @@ function profileView(data: Record<string, unknown>): DriverProfileView {
   };
 }
 
-export function useDriverProfile(): DriverProfileState {
+export function useDriverProfileLive(): DriverProfileState {
   const { user } = useSession();
   const uid = user?.uid ?? null;
   const [read, setRead] = useState<{ uid: string; profile: DriverProfileView | null | 'unreadable' } | null>(
@@ -359,6 +365,11 @@ export function useDriverProfile(): DriverProfileState {
   if (read === null || read.uid !== uid) return LOADING_PROFILE;
   if (read.profile === 'unreadable') return UNREADABLE_PROFILE;
   return { loading: false, unreadable: false, profile: read.profile };
+}
+
+/** Shared session feed: avoids one profile listener per mounted tab. */
+export function useDriverProfile(): DriverProfileState {
+  return useContext(DriverSessionContext)?.profile ?? LOADING_PROFILE;
 }
 
 export type DriverProfileEdit = {

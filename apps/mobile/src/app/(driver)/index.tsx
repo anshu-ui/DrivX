@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useIsFocused } from 'expo-router';
-import { Button, Card, Screen, ScreenHeader, StateView, StatusPill, Text, useReducedMotion, useTheme } from '@drivx/ui';
+import { Button, Card, Screen, ScreenHeader, Skeleton, StateView, StatusPill, Text, useReducedMotion, useTheme } from '@drivx/ui';
 import { DUTY_TERMS, DRIVER_SPEED_SAFETY_POLICY, formatINR } from '@drivx/domain';
 import {
   describeOutstandingFee,
   indiaDailySettlementCutoffReached,
   isDueCollectible,
-  useDriverAccess,
   useDriverDues,
   useDriverProfile,
+  type DriverAccess,
 } from '../../features/driver/profile';
 import { useDriverTrip } from '../../features/driver/trip-control';
 import { useDrivenTrips } from '../../features/driver/trips';
@@ -18,9 +18,9 @@ import { money, statusLabel } from '../../features/customer/labels';
 import { payDriverDue } from '../../features/driver/payments';
 import { RequireApproval } from '../../components/RequireApproval';
 import { BrandMark } from '../../components/BrandMark';
-import { MobileWelcomeHero } from '../../components/MobileWelcomeHero';
 import { SurfaceSwitch } from '../../components/SurfaceSwitch';
 import { formatOfferPickupTime } from '../../features/driver/offerPickupTime';
+import { trackAppHealthEvent } from '../../lib/analytics';
 import {
   driverDispatchError,
   useAcceptDutyTerms,
@@ -46,12 +46,19 @@ export default function DriverHome() {
   const compactStats = width < 460 || fontScale > 1.25;
   const [entrance] = useState(() => new Animated.Value(0));
   const [livePulse] = useState(() => new Animated.Value(0.45));
-  const access = useDriverAccess();
-  const { profile } = useDriverProfile();
+  const profileState = useDriverProfile();
+  const profile = profileState.profile;
+  const access: DriverAccess = {
+    status: profileState.unreadable ? 'unknown' : profile?.verificationStatus ?? 'not_started',
+    fullName: profile?.fullName ?? null,
+    rejectionReason: profile?.rejectionReason ?? null,
+    loading: profileState.loading,
+  };
+  const driverApproved = !profileState.loading && access.status === 'approved';
   const dues = useDriverDues();
-  const trips = useDrivenTrips();
+  const trips = useDrivenTrips(driverApproved);
   const trip = useDriverTrip();
-  const offers = useDriverOffers();
+  const offers = useDriverOffers(driverApproved);
   const acceptTerms = useAcceptDutyTerms();
   const availabilityMutation = useSetDriverAvailability();
   const respond = useRespondToDriverOffer();
@@ -59,6 +66,7 @@ export default function DriverHome() {
   const [notice, setNotice] = useState<string | null>(null);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
   const [safetyAcceptedOffers, setSafetyAcceptedOffers] = useState<string[]>([]);
+  const loggedFailures = useRef({ offers: false, trips: false, dues: false });
   useEffect(() => {
     if (reducedMotion) {
       entrance.setValue(1);
@@ -84,6 +92,13 @@ export default function DriverHome() {
   }, [livePulse, online, focused, reducedMotion]);
   const oldestUnpaid = dues.rows.find((row) => isDueCollectible(row)) ?? null;
 
+  useEffect(() => {
+    if (offers.isError && !loggedFailures.current.offers) trackAppHealthEvent('driver_offers', 'failure', offers.error);
+    if (trips.isError && !loggedFailures.current.trips) trackAppHealthEvent('driver_trips', 'failure', trips.error);
+    if (dues.unreadable && !loggedFailures.current.dues) trackAppHealthEvent('driver_dues', 'failure', 'permission_denied');
+    loggedFailures.current = { offers: offers.isError, trips: trips.isError, dues: dues.unreadable };
+  }, [dues.unreadable, offers.error, offers.isError, trips.error, trips.isError]);
+
   const rows = trips.data ?? [];
   const priced = rows.filter((row) => row.split !== null);
   const keptPaise = priced.reduce((sum, row) => sum + row.split!.netPaise, 0);
@@ -92,7 +107,7 @@ export default function DriverHome() {
   // New and pending drivers must see application steps on the first screen.
   // Hiding this card below unusable duty controls made document upload look
   // absent unless someone scrolled through the rest of the dashboard.
-  if (!access.loading && access.status !== 'approved') {
+  if (!profileState.loading && access.status !== 'approved') {
     return (
       <Screen>
         <View style={{ gap: theme.spacing.lg }}>
@@ -102,18 +117,13 @@ export default function DriverHome() {
               <ScreenHeader title="Driver application" />
             </View>
           </View>
-          <MobileWelcomeHero
-            name={profile?.fullName}
-            fallback="Captain"
-            role="driver"
-          />
           <Card style={{ gap: theme.spacing.sm }}>
             <Text variant="heading" tone="brand">Finish your driver setup</Text>
             <Text variant="caption" tone="muted">
               Add your photo, ID and driving licence, pay the one-time onboarding fee, then the Admin team reviews your application. Your driver ID and bookings activate after approval.
             </Text>
           </Card>
-          <RequireApproval>
+          <RequireApproval access={access} dues={dues} profile={profileState}>
             <StateView kind="unavailable" title="Application not ready" message="Refresh this screen after your account is approved." />
           </RequireApproval>
           <Button
@@ -136,7 +146,6 @@ export default function DriverHome() {
           </View>
         </View>
 
-        <MobileWelcomeHero name={profile?.fullName} fallback="Captain" role="driver" />
 
         <Card style={{ gap: theme.spacing.sm }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: theme.spacing.md }}>
@@ -215,7 +224,7 @@ export default function DriverHome() {
               </Text>
             </View>
             <Text variant="heading" tone={dues.todayAccruedPaise > 0 ? 'onBrand' : 'brand'}>
-              {dues.loading || dues.unreadable ? '—' : formatINR(dues.todayAccruedPaise)}
+              {dues.loading ? <Skeleton width={82} height={25} /> : dues.unreadable ? '—' : formatINR(dues.todayAccruedPaise)}
             </Text>
           </View>
           <Button
@@ -239,8 +248,12 @@ export default function DriverHome() {
                   <Ionicons name={item.icon} size={14} color={theme.colors.primaryInk} />
                 </View>
                 <Text variant="caption" tone="muted">{item.label}</Text>
-                <Text variant="subheading" tone="brand">{item.value}</Text>
-                <Text variant="caption" tone="faint">{item.detail}</Text>
+                {(item.label === 'Completed trips' && trips.isPending) || (item.label === 'Rating' && profileState.loading)
+                  ? <Skeleton width={64} height={21} />
+                  : <Text variant="subheading" tone="brand">{item.value}</Text>}
+                {(item.label === 'Completed trips' && trips.isPending) || (item.label === 'Rating' && profileState.loading)
+                  ? <Skeleton width="78%" height={12} />
+                  : <Text variant="caption" tone="faint">{item.detail}</Text>}
               </View>
             ))}
           </View>
@@ -394,8 +407,8 @@ export default function DriverHome() {
           />
         </Card>
 
-        <RequireApproval>
-          {trip.data ? (
+        {access.status === 'approved' ? <>
+        {trip.data ? (
             <Card style={{ gap: theme.spacing.xs }}>
               <View
                 style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: theme.spacing.md }}
@@ -472,7 +485,7 @@ export default function DriverHome() {
           {!trip.data && offers.data?.length === 0 && online ? (
             <StateView kind="empty" title="You are online" message="Waiting for a booking offer. Distance and work zone do not limit dispatch." />
           ) : null}
-        </RequireApproval>
+        </> : null}
 
         <SurfaceSwitch />
       </Animated.View>

@@ -21,6 +21,7 @@ import AdminApp from '../admin/AdminApp';
 import { usePushRegistrationSync } from '../features/customer/pushNotifications';
 import { PushPermissionGate } from '../components/PushPermissionGate';
 import { NotificationLiveAlert } from '../components/NotificationLiveAlert';
+import { ForceUpdateGate } from '../components/ForceUpdateGate';
 import { appSurface } from '../lib/appSurface';
 import { trackAppScreen } from '../lib/analytics';
 import '../features/driver/locationTask';
@@ -140,10 +141,12 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider theme={appTheme}>
         <QueryClientProvider client={queryClient}>
-          <AuthProvider>
-            <StatusBar style="dark" />
-            <RootStack />
-          </AuthProvider>
+          <ForceUpdateGate>
+            <AuthProvider>
+              <StatusBar style="dark" />
+              <RootStack />
+            </AuthProvider>
+          </ForceUpdateGate>
         </QueryClientProvider>
       </ThemeProvider>
     </SafeAreaProvider>

@@ -192,6 +192,27 @@ export const provisionSelf = onCall(CALLABLE_OPTIONS, async (request: CallableRe
 
   if (outcome === 'provisioned') {
     await authAdmin().setCustomUserClaims(uid, CLAIM_DEFAULTS);
+  } else {
+    // Recover customers whose Auth trigger wrote users/{uid} but failed before
+    // setting custom claims. Only repair an unprivileged customer row; never
+    // infer or grant driver/admin/ops access from this self-service endpoint.
+    const existingUser = await db().collection('users').doc(uid).get();
+    if (existingUser.get('role') === 'customer') {
+      const authUser = await authAdmin().getUser(uid);
+      const previous = (authUser.customClaims ?? {}) as Record<string, unknown>;
+      const existingRoles = Array.isArray(previous.roles)
+        ? previous.roles.filter((role): role is string => typeof role === 'string')
+        : [];
+      const hasElevatedRole = previous.admin === true || previous.ops === true ||
+        existingRoles.some((role) => role === 'driver' || role === 'admin' || role === 'ops');
+      const customerOnlyRoles = existingRoles.length === 0 ||
+        (existingRoles.length === 1 && existingRoles[0] === 'customer');
+
+      if (!previous.role && !hasElevatedRole && customerOnlyRoles) {
+        await authAdmin().setCustomUserClaims(uid, { ...previous, ...CLAIM_DEFAULTS });
+        console.log(JSON.stringify({ level: 'info', fn: 'provisionSelf', uid, outcome: 'customer_claim_repaired' }));
+      }
+    }
   }
 
   console.log(JSON.stringify({ level: 'info', fn: 'provisionSelf', uid, outcome }));

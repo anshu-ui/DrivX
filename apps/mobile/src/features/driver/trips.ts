@@ -74,11 +74,11 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-export function useDrivenTrips() {
+export function useDrivenTrips(enabled = true) {
   const { user } = useSession();
   return useQuery<DrivenTrip[]>({
     queryKey: ['drivenTrips', user?.uid ?? 'anon'],
-    enabled: Boolean(user),
+    enabled: Boolean(user) && enabled,
     queryFn: async () => {
       const snap = await getDocs(
         query(

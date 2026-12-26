@@ -17,7 +17,7 @@ import { formatINR, gstComponentsFor, gstTypeForRoute, type GstType } from '@dri
 import { DriverDutyCalendar } from '../../features/driver/DriverDutyCalendar';
 import { RequireApproval } from '../../components/RequireApproval';
 import { useDriverTrip } from '../../features/driver/trip-control';
-import { indiaDailySettlementCutoffReached, useDriverDues } from '../../features/driver/profile';
+import { indiaDailySettlementCutoffReached, useDriverDues, useDriverProfile, type DriverAccess } from '../../features/driver/profile';
 import { useDrivenTrips, type DrivenTrip } from '../../features/driver/trips';
 import { openTripInvoice } from '../../features/tripInvoices';
 import { addressLine, dateTime, money, statusLabel, statusTone } from '../../features/customer/labels';
@@ -88,6 +88,13 @@ export default function DriverTrips() {
   const live = useDriverTrip();
   const trips = useDrivenTrips();
   const dues = useDriverDues();
+  const profileState = useDriverProfile();
+  const access: DriverAccess = {
+    status: profileState.unreadable ? 'unknown' : profileState.profile?.verificationStatus ?? 'not_started',
+    fullName: profileState.profile?.fullName ?? null,
+    rejectionReason: profileState.profile?.rejectionReason ?? null,
+    loading: profileState.loading,
+  };
 
   const rows = trips.data ?? [];
   const onHand = live.data ?? null;
@@ -96,7 +103,7 @@ export default function DriverTrips() {
     <Screen>
       <View style={{ gap: theme.spacing.lg }}>
         <ScreenHeader title="Your trips" />
-        <RequireApproval>
+        <RequireApproval access={access} dues={dues} profile={profileState}>
           <DriverDutyCalendar />
           {trips.isError ? (
             <StateView

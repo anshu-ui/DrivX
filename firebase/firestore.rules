@@ -533,7 +533,9 @@ service cloud.firestore {
     // --------------------------------------------------------------- appConfig
     match /appConfig/{key} {
       // `public` carries launch flags such as which service types are enabled.
-      allow read: if (key == 'public' && signedIn()) || isAdmin();
+      // `requiredVersion` contains only public minimum-version numbers. Apps
+      // must read it before sign-in so a retired build can be sent to its store.
+      allow read: if key == 'requiredVersion' || (key == 'public' && signedIn()) || isAdmin();
       allow write: if isAdmin();
     }
 

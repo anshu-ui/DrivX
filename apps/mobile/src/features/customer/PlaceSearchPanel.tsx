@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Button, Text, useTheme } from '@drivx/ui';
 import type { GeoPointLite, Place } from '@drivx/domain';
@@ -45,15 +45,30 @@ export function PlaceSearchPanel({
   const [near, setNear] = useState<GeoPointLite | null>(null);
   const [locationNote, setLocationNote] = useState<string | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [showSearchInput, setShowSearchInput] = useState(true);
   const resolve = useResolvePlace();
   const currentLocation = useCurrentLocationPlace();
   const search = usePlaceSearch(debounced, near);
   const askedForFix = useRef(false);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(query.trim()), DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [query]);
+
+  // Once Google has returned suggestions for the current text, close the
+  // keyboard and let the choices take the top of the sheet. The query remains
+  // available behind a small Change search action, so customers can refine it.
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 3 || trimmed !== debounced || search.isFetching || search.isPending) return;
+    const timer = setTimeout(() => {
+      Keyboard.dismiss();
+      setShowSearchInput(false);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [debounced, query, search.isFetching, search.isPending, search.data]);
 
   // Asked once, not per render: the permission prompt must not reappear every
   // time the customer opens the sheet a second time.
@@ -132,6 +147,7 @@ export function PlaceSearchPanel({
     if (busy) return 'Finding that address…';
     if (search.isFetching) return 'Searching nearby places…';
     if (selectionError) return selectionError;
+    if (search.isError) return 'Address search is temporarily unavailable. Please try again.';
     if (debounced.length > 0 && debounced.length < 2) return 'Type at least two characters.';
     if (outcome?.failed) return outcome.error.message;
     if (outcome && !outcome.configured) {
@@ -145,46 +161,77 @@ export function PlaceSearchPanel({
 
   return (
     <View style={{ gap: theme.spacing.sm }}>
-      <Text variant="label" tone="muted">
-        {title}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm }}>
+        <Text variant="label" tone="muted">{title}</Text>
+        {!showSearchInput && query.trim() ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change address search"
+            onPress={() => {
+              setShowSearchInput(true);
+              setTimeout(() => inputRef.current?.focus(), 40);
+            }}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              justifyContent: 'center',
+              paddingHorizontal: theme.spacing.xs,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Text variant="label" tone="brand">Edit search</Text>
+          </Pressable>
+        ) : null}
+      </View>
 
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: theme.spacing.xs,
-          borderRadius: theme.radius.md,
-          borderWidth: theme.borderWidth.thin,
-          borderColor: theme.colors.border,
-          backgroundColor: theme.colors.surface,
-          paddingHorizontal: theme.spacing.sm,
-        }}
-      >
-        <Ionicons name="search-outline" size={16} color={theme.colors.textMuted} />
-        <TextInput
-          value={query}
-          onChangeText={(value) => { setSelectionError(null); setQuery(value); }}
-          accessibilityLabel="Search for an address"
-          placeholder="Search pickup or drop location"
-          returnKeyType="search"
-          autoCorrect={false}
-          style={[
-            {
+      {showSearchInput ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: theme.spacing.xs,
+            borderRadius: theme.radius.md,
+            borderWidth: theme.borderWidth.thin,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface,
+            paddingHorizontal: theme.spacing.sm,
+          }}
+        >
+          <Ionicons name="search-outline" size={16} color={theme.colors.textMuted} />
+          <TextInput
+            ref={inputRef}
+            value={query}
+            onFocus={() => setShowSearchInput(true)}
+            onChangeText={(value) => { setSelectionError(null); setQuery(value); }}
+            accessibilityLabel="Search for an address"
+            placeholder="Search pickup or drop location"
+            returnKeyType="search"
+            onSubmitEditing={() => { Keyboard.dismiss(); setShowSearchInput(false); }}
+            autoCorrect={false}
+            style={{
               flex: 1,
               paddingVertical: theme.spacing.sm,
               color: theme.colors.text,
               fontFamily: theme.fontFamily.text,
               fontSize: theme.typography.body.fontSize,
-            },
-          ]}
-        />
-        {query ? (
-          <Pressable accessibilityRole="button" onPress={() => setQuery('')} hitSlop={8}>
-            <Ionicons name="close-circle" size={16} color={theme.colors.textMuted} />
-          </Pressable>
-        ) : null}
-      </View>
+            }}
+          />
+          {query ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear address search"
+              onPress={() => { setQuery(''); setShowSearchInput(true); }}
+              hitSlop={8}
+              style={{ minWidth: 40, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Ionicons name="close-circle" size={16} color={theme.colors.textMuted} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : query.trim() ? (
+        <Text variant="caption" tone="muted" numberOfLines={1}>
+          Results for “{query.trim()}”
+        </Text>
+      ) : null}
 
       {rows.map((row) => {
         const isSelected = pickedPlaceId === row.key;
@@ -237,12 +284,14 @@ export function PlaceSearchPanel({
         </Text>
       ) : null}
 
-      <Button
-        label="Manage saved places"
-        onPress={onOpenSavedPlaces}
-        appearance="ghost"
-        size="sm"
-      />
+      {!query.trim() ? (
+        <Button
+          label="Manage saved places"
+          onPress={onOpenSavedPlaces}
+          appearance="ghost"
+          size="sm"
+        />
+      ) : null}
     </View>
   );
 }

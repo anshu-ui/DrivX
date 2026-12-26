@@ -61,8 +61,8 @@ function isExpiredOtpSession(error: unknown): boolean {
 
 export default function SignIn() {
   const theme = useTheme();
-  const { refresh, status } = useSession();
-  const [step, setStep] = useState<'phone' | 'otp'>('phone');
+  const { status } = useSession();
+  const [step, setStep] = useState<'phone' | 'otp' | 'verifying'>('phone');
   const [session, setSession] = useState<PhoneSession | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -165,8 +165,10 @@ export default function SignIn() {
     try {
       await session.confirm(code.trim());
       trackAppHealthEvent('otp_verify', 'success');
-      // onAuthStateChanged owns the transition; this only waits for it.
-      await refresh();
+      // AuthProvider adopts the Firebase session from onAuthStateChanged.
+      // Calling refresh here used to repeat token, claims, and profile reads.
+      activeSessionRef.current = null;
+      setStep('verifying');
     } catch (err) {
       trackAppHealthEvent('otp_verify', 'failure', err);
       const message = phoneAuthErrorMessage(err);
@@ -209,7 +211,11 @@ export default function SignIn() {
         </View>
 
         <Card style={{ gap: theme.spacing.lg }}>
-          {step === 'phone' || !session ? (
+          {step === 'verifying' ? (
+            <Text variant="body" tone="muted" accessibilityRole="text">
+              Code verified. Finishing sign-in…
+            </Text>
+          ) : step === 'phone' || !session ? (
             <>
               <Field
                 label="Mobile number"

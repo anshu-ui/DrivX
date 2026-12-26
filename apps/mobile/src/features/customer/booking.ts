@@ -225,8 +225,8 @@ export function useBookingOptions() {
     // Prices are editable from Admin. Refresh the published rate card while
     // the booking screen is open so an installed app sees changes promptly;
     // quoteFare still reads the authoritative rule on the server every time.
-    staleTime: 0,
-    refetchInterval: focused ? 15_000 : false,
+    staleTime: 15_000,
+    refetchInterval: focused ? 30_000 : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     queryFn: async () => {
@@ -250,11 +250,11 @@ export function useBookingOptions() {
  * It keeps service choices visible when the callable gateway is unavailable;
  * it never contains prices and cannot be used to quote or create a booking.
  */
-export function useEnabledServiceCatalogue() {
+export function useEnabledServiceCatalogue(enabled = true) {
   const { user } = useSession();
   return useQuery({
     queryKey: ['enabledServiceCatalogue', user?.uid ?? 'anon'],
-    enabled: Boolean(user),
+    enabled: Boolean(user) && enabled,
     staleTime: 60_000,
     queryFn: async () => {
       const snapshot = await getDocs(query(

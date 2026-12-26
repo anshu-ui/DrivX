@@ -6,9 +6,9 @@ import { formatINR } from '@drivx/domain';
 import { useDriverDocuments } from '../features/driver/documents';
 import {
   describeOutstandingFee,
-  useDriverAccess,
-  useDriverDues,
-  useDriverProfile,
+  type DriverAccess,
+  type DriverDues,
+  type DriverProfileState,
 } from '../features/driver/profile';
 import { payDriverDue } from '../features/driver/payments';
 
@@ -23,12 +23,19 @@ import { payDriverDue } from '../features/driver/payments';
  * that renders nothing — and the checklist stays reachable so the file can still
  * be sent.
  */
-export function RequireApproval({ children }: { children: ReactNode }) {
+export function RequireApproval({
+  children,
+  access,
+  dues,
+  profile,
+}: {
+  children: ReactNode;
+  access: DriverAccess;
+  dues: DriverDues;
+  profile: DriverProfileState;
+}) {
   const theme = useTheme();
-  const access = useDriverAccess();
-  const dues = useDriverDues();
-  const documents = useDriverDocuments();
-  const profile = useDriverProfile();
+  const documents = useDriverDocuments(!access.loading && access.status !== 'approved');
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 

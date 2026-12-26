@@ -26,7 +26,7 @@ const healthErrorCodes = new Set([
   'unknown_error',
 ]);
 
-export type AppHealthFlow = 'otp_send' | 'otp_verify' | 'driver_online' | 'map_load' | 'push_registration';
+export type AppHealthFlow = 'otp_send' | 'otp_verify' | 'driver_online' | 'map_load' | 'push_registration' | 'fare_quote' | 'driver_offers' | 'driver_trips' | 'driver_dues';
 export type AppHealthOutcome = 'success' | 'failure';
 
 type AnalyticsWindow = Window & {

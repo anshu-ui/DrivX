@@ -104,15 +104,25 @@ async function tokenResultWithClaims(user: User) {
   let result = await user.getIdTokenResult(true);
   if (result.claims?.role) return result;
 
+  let provisionedByCallable = false;
   try {
     await callFunction<Record<string, never>, { outcome: string; role: string }>(
       firebase(),
       'provisionSelf',
       {},
     );
+    provisionedByCallable = true;
   } catch {
     // Fall through to the poll: the auth trigger may still be the one that
     // provisions this account, and the screen reports the missing claim itself.
+  }
+
+  // provisionSelf returns only after it has repaired or created the customer
+  // claim. One forced refresh is enough in that path; polling is only needed
+  // when the callable failed and the Auth trigger may still be catching up.
+  if (provisionedByCallable) {
+    result = await user.getIdTokenResult(true);
+    if (result.claims?.role) return result;
   }
 
   for (let attempt = 0; attempt < 5 && !result.claims?.role; attempt += 1) {
@@ -156,29 +166,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Signing in as somebody else while this device already holds a session is
     // not a refresh: the surface has to be re-resolved from the new claims
     // first, or the router sends a driver into the customer app the previous
-    // account left behind.
-    if (adoptedUid.current !== next.uid) {
+    // account left behind. Local storage reads can happen alongside the
+    // Firebase token refresh instead of adding another startup wait.
+    const accountChanged = adoptedUid.current !== next.uid;
+    const savedDraftPromise = accountChanged
+      ? AsyncStorage.getItem(profileDraftKey(next.uid)).catch(() => null)
+      : Promise.resolve(null);
+    const savedSurfacePromise = AsyncStorage.getItem(SURFACE_KEY).catch(() => null);
+    if (accountChanged) {
       setProfileDraft({ fullName: '', email: '' });
-      try {
-        const savedDraft = await AsyncStorage.getItem(profileDraftKey(next.uid));
-        if (generation !== adoptGeneration.current) return null;
-        if (savedDraft) {
-          const parsed = JSON.parse(savedDraft) as { fullName?: unknown; email?: unknown };
-          setProfileDraft({
-            fullName: typeof parsed.fullName === 'string' ? parsed.fullName : '',
-            email: typeof parsed.email === 'string' ? parsed.email : '',
-          });
-        }
-      } catch {
-        // A corrupt local draft should never block restoring the signed-in app.
-      }
     }
 
     // Claims are minted server-side, so a refresh is required to pick up a
     // role change made by an administrator since the last token.
     let result: Awaited<ReturnType<typeof tokenResultWithClaims>>;
+    let savedDraft: string | null;
+    let storedSurface: string | null;
     try {
-      result = await tokenResultWithClaims(next);
+      [result, savedDraft, storedSurface] = await Promise.all([
+        tokenResultWithClaims(next),
+        savedDraftPromise,
+        savedSurfacePromise,
+      ]);
     } catch (caught) {
       // A session stored under the emulator or another project can never be
       // refreshed here. Drop it and land on sign-in instead of failing the
@@ -188,6 +197,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
     if (generation !== adoptGeneration.current) return null;
+    if (accountChanged && savedDraft) {
+      try {
+        const parsed = JSON.parse(savedDraft) as { fullName?: unknown; email?: unknown };
+        setProfileDraft({
+          fullName: typeof parsed.fullName === 'string' ? parsed.fullName : '',
+          email: typeof parsed.email === 'string' ? parsed.email : '',
+        });
+      } catch {
+        // A corrupt local draft should never block restoring the signed-in app.
+      }
+    }
     const primaryRole = (result.claims.role as AuthClaims['role']) ?? 'customer';
     const decoded: AuthClaims = {
       ...GUEST_CLAIMS,
@@ -199,7 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       zoneId: (result.claims.zoneId as string | null) ?? null,
       serviceTypeIds: (result.claims.serviceTypeIds as AuthClaims['serviceTypeIds']) ?? [],
     };
-    const chosen = resolveSurface(decoded, await AsyncStorage.getItem(SURFACE_KEY));
+    const chosen = resolveSurface(decoded, storedSurface);
     if (generation !== adoptGeneration.current) return null;
     setClaims(decoded);
     setSurface(chosen);

@@ -126,13 +126,13 @@ async function readOffers(clients: FirebaseClients, uid: string): Promise<Driver
   return rows.filter((row): row is DriverOffer => row !== null).sort((a, b) => b.offeredAtMs - a.offeredAtMs);
 }
 
-export function useDriverOffers() {
+export function useDriverOffers(enabled = true) {
   const { user } = useSession();
   const client = useQueryClient();
   const queryKey = useMemo(() => ['driverOffers', user?.uid ?? 'anon'], [user?.uid]);
 
   useEffect(() => {
-    if (!user) return undefined;
+    if (!user || !enabled) return undefined;
     const offersQuery = query(
       collectionGroup(firebase().firestore, SUBCOLLECTIONS.driverAssignments),
       where('driverUid', '==', user.uid),
@@ -153,11 +153,11 @@ export function useDriverOffers() {
       },
       () => void client.invalidateQueries({ queryKey }),
     );
-  }, [client, queryKey, user]);
+  }, [client, enabled, queryKey, user]);
 
   return useQuery({
     queryKey,
-    enabled: Boolean(user),
+    enabled: Boolean(user) && enabled,
     queryFn: () => readOffers(firebase(), user!.uid),
     // Offer changes arrive through the Firestore listener above; avoid polling
     // and keep the rendered list stable between live updates.

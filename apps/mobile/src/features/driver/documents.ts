@@ -60,13 +60,13 @@ const documentRef = (uid: string, type: DocumentType) =>
   );
 
 /** Reads the checklist against what this driver has actually filed. */
-export function useDriverDocuments() {
+export function useDriverDocuments(enabled = true) {
   const { user } = useSession();
   const uid = user?.uid ?? null;
 
   return useQuery({
     queryKey: ['driverDocuments', uid],
-    enabled: uid !== null,
+    enabled: uid !== null && enabled,
     queryFn: async () => {
       const types = driverDocumentTypes();
       const rows = await Promise.all(

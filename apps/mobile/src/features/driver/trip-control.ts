@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { useContext, useEffect, useMemo } from 'react';
 import {
   collection,
   getDocFromServer,
@@ -23,6 +23,7 @@ import {
 import { FunctionCallError, callFunction, toEpochMs } from '@drivx/firebase-client';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
+import { DriverSessionContext } from './DriverSessionContext';
 import { fareOf, placeOf } from '../customer/queries';
 import { tripChangeOf, type TripChange } from '../trip/changeTypes';
 
@@ -172,20 +173,20 @@ const onDutyQuery = (uid: string) =>
  * A listener sits on the same query so the screen moves with the meter: the fare
  * only means anything if it climbs while the car is climbing.
  */
-export function useDriverTrip() {
+export function useDriverTripLive(enabled = true) {
   const { user } = useSession();
   const queryKey = useMemo(() => ['driverTrip', user?.uid ?? 'anon'], [user?.uid]);
   const client = useQueryClient();
 
   useEffect(() => {
-    if (!user) return undefined;
+    if (!user || !enabled) return undefined;
     const changed = () => void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
     return onSnapshot(onDutyQuery(user.uid), changed, changed);
-  }, [user, client, queryKey]);
+  }, [user, enabled, client, queryKey]);
 
   return useQuery({
     queryKey,
-    enabled: Boolean(user),
+    enabled: Boolean(user) && enabled,
     staleTime: 30_000,
     retry: 2,
     queryFn: async () => {
@@ -216,6 +217,11 @@ export function useDriverTrip() {
       return tripView(bookingId, detail.data() as Record<string, unknown>);
     },
   });
+}
+
+/** Shared active-trip feed used by tabs and the app-wide location publisher. */
+export function useDriverTrip() {
+  return useContext(DriverSessionContext)!.trip;
 }
 
 type CallOutcome<T> = { ok: true; result: T } | { ok: false; message: string };

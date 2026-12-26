@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Share, View } from 'react-native';
+import { Pressable, Share, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Field, Screen, ScreenHeader, StateView, Text, useTheme } from '@drivx/ui';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Button, Card, Field, Screen, ScreenHeader, Skeleton, StateView, Text, useTheme } from '@drivx/ui';
 import { callFunction } from '@drivx/firebase-client';
 import { useSession } from '../auth/AuthProvider';
 import { firebase } from '../../lib/firebase';
@@ -42,6 +43,7 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
   const [accountNumber, setAccountNumber] = useState('');
   const [confirmAccountNumber, setConfirmAccountNumber] = useState('');
   const [ifsc, setIfsc] = useState('');
+  const [activityOpen, setActivityOpen] = useState(false);
 
   const refresh = () => rewards.refetch();
 
@@ -93,7 +95,21 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
     finally { setBusy(false); }
   };
 
-  if (loading && !data) return <Screen><StateView kind="loading" title="Loading rewards" message="Getting your current DrivX rewards." /></Screen>;
+  if (loading && !data) return <Screen>
+    <ScreenHeader eyebrow="DRIVX REWARDS CLUB" title={role === 'driver' ? 'Captain rewards' : 'Your rewards'} subtitle="Getting your current DrivX rewards." />
+    <Card style={{ gap: theme.spacing.md }}>
+      <Skeleton width="42%" height={14} />
+      <Skeleton width="62%" height={34} />
+      <Skeleton width="78%" height={14} />
+      <Skeleton width="100%" height={48} />
+    </Card>
+    <Card style={{ gap: theme.spacing.md }}>
+      <Skeleton width="48%" height={18} />
+      <Skeleton width="92%" height={14} />
+      <Skeleton width="85%" height={14} />
+      <Skeleton width="100%" height={48} />
+    </Card>
+  </Screen>;
   if (error && !data) return <Screen><StateView kind="error" title="Rewards unavailable" message={error} actionLabel="Try again" onAction={() => void refresh()} /></Screen>;
   if (!data) return null;
   const { account, rules } = data;
@@ -168,6 +184,31 @@ export function RewardsScreen({ role }: { role: RewardRole }) {
       <Card tone="inset"><Text variant="caption" tone="muted">Referral rewards are separate from trip commission dues. Your bank details are shared with DrivX Admin only for this payout review and are cleared when the request is approved or declined.</Text></Card>
     </>}
     {feedback ? <Text variant="caption" tone={feedback.includes('saved') ? 'success' : 'danger'}>{feedback}</Text> : null}
-    <Card style={{ gap: theme.spacing.sm }}><View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text variant="subheading" tone="brand">Recent activity</Text><Button label="Refresh" appearance="ghost" size="sm" onPress={() => void refresh()} loading={loading} /></View>{data.ledger.length ? data.ledger.slice(0, 12).map((item) => <View key={item.id} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.md, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing.sm }}><View style={{ flex: 1 }}><Text variant="label">{readable(item.type ?? 'reward')}</Text><Text variant="caption" tone="muted">{item.reason ?? (item.points != null ? `${item.points} points` : item.bookingId ? `Trip ${item.bookingId.slice(0, 8)}` : 'DrivX Rewards')}</Text></View><Text variant="label" tone={(item.amountPaise ?? 0) < 0 ? 'muted' : 'success'}>{item.amountPaise != null ? `${item.amountPaise < 0 ? '−' : '+'}${money(Math.abs(item.amountPaise))}` : `+${item.points ?? 0} pts`}</Text></View>) : <Text variant="caption" tone="muted">Completed trip and reward activity will appear here.</Text>}</Card>
+    <Card style={{ gap: theme.spacing.sm }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: theme.spacing.sm }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: activityOpen }}
+          onPress={() => setActivityOpen((open) => !open)}
+          style={{ minHeight: 44, flex: 1, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs }}
+        >
+          <Text variant="subheading" tone="brand">Recent activity</Text>
+          <Text variant="caption" tone="muted">{data.ledger.length ? `· ${data.ledger.length}` : ''}</Text>
+          <Ionicons name={activityOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.textMuted} />
+        </Pressable>
+        <Button label="Refresh" appearance="ghost" size="sm" onPress={() => void refresh()} loading={loading} />
+      </View>
+      {activityOpen ? data.ledger.length ? data.ledger.slice(0, 5).map((item) => (
+        <View key={item.id} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.md, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing.sm }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text variant="label" numberOfLines={1}>{readable(item.type ?? 'reward')}</Text>
+            <Text variant="caption" tone="muted" numberOfLines={2}>{item.reason ?? (item.points != null ? `${item.points} points` : item.bookingId ? `Trip ${item.bookingId.slice(0, 8)}` : 'DrivX Rewards')}</Text>
+          </View>
+          <Text variant="label" tone={(item.amountPaise ?? 0) < 0 ? 'muted' : 'success'}>
+            {item.amountPaise != null ? `${item.amountPaise < 0 ? '−' : '+'}${money(Math.abs(item.amountPaise))}` : `+${item.points ?? 0} pts`}
+          </Text>
+        </View>
+      )) : <Text variant="caption" tone="muted">Completed trip and reward activity will appear here.</Text> : null}
+    </Card>
   </Screen>;
 }
